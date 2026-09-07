@@ -30,6 +30,15 @@
 /* Driver local definitions.                                                 */
 /*===========================================================================*/
 
+/**
+ * @brief   Longest wait in @p spi_lld_abort() for the port to go idle.
+ * @details The frames still to shift when the DMA stops are at most the
+ *          eight the transmit FIFO holds plus the one in the shifter: nine
+ *          8-bit frames take 180 us at the 400 kHz SD card initialisation
+ *          clock, so 1 ms covers clocks down to about 72 kHz.
+ */
+#define SPI_ABORT_IDLE_TIMEOUT_US           1000U
+
 /*===========================================================================*/
 /* Driver exported variables.                                                */
 /*===========================================================================*/
@@ -457,9 +466,16 @@ void spi_lld_receive(SPIDriver *spip, size_t n, void *rxbuf) {
   dmaChannelEnableX(spip->dmatx);
 }
 
-#if (SPI_SUPPORTS_CIRCULAR == TRUE) || defined(__DOXYGEN__)
 /**
  * @brief   Aborts the ongoing SPI operation, if any.
+ * @details Stops both DMA channels and leaves the SSP with empty FIFOs, so
+ *          that the next transfer starts from a known state.
+ * @note    Upstream leaves this empty and gates it on SPI_SUPPORTS_CIRCULAR,
+ *          which this port declares FALSE. A transfer abandoned on timeout
+ *          therefore had nothing tear it down: the DMA stayed armed and
+ *          whatever the peripheral had already clocked in stayed in the
+ *          receive FIFO, where the next transfer's DMA would consume it ahead
+ *          of its own data and shift everything it read.
  *
  * @param[in] spip      pointer to the @p SPIDriver object
  *
@@ -467,9 +483,53 @@ void spi_lld_receive(SPIDriver *spip, size_t n, void *rxbuf) {
  */
 void spi_lld_abort(SPIDriver *spip) {
 
-  (void)spip;
+  spip->aborts++;
+
+  /* Receive overrun. The SSP keeps clocking for as long as the TX FIFO has
+     data, so a receive FIFO that fills faster than the DMA drains it makes
+     the SSP discard the arriving frame and set RORRIS. The receive DMA then
+     never reaches its count, so the transfer ends here, through the
+     caller's timeout, rather than in the rx service routine. Count it so
+     that the timeout is attributable.*/
+  if ((spip->spi->SSPRIS & SPI_SSPRIS_RORRIS) != 0U) {
+    spip->rxoverruns++;
+  }
+
+  /* DMA first: nothing should be moving while the FIFOs are drained.*/
+  if (spip->dmatx != NULL) {
+    dmaChannelDisableX(spip->dmatx);
+  }
+  if (spip->dmarx != NULL) {
+    dmaChannelDisableX(spip->dmarx);
+  }
+
+  /* Frames already queued in the transmit FIFO keep shifting after the DMA
+     stops, and each lands in the receive FIFO, so read it until the port is
+     idle and the FIFO empty. The wait is bounded so that a stuck BSY cannot
+     hang the caller.*/
+  {
+    halcnt_t start = halSftGetCounterX();
+    halcnt_t end = start + HAL_SFT_US2CNT(halSftGetCounterFrequencyX(),
+                                          SPI_ABORT_IDLE_TIMEOUT_US);
+
+    while (halSftIsCounterWithinX(start, end)) {
+      uint32_t sr = spip->spi->SSPSR;
+
+      if ((sr & SPI_SSPSR_RNE) != 0U) {
+        (void) spip->spi->SSPDR;
+      }
+      else if ((sr & SPI_SSPSR_BSY) == 0U) {
+        break;
+      }
+    }
+  }
+
+  /* Cycle SSE and drop the stale error flags. RORRIS in particular is
+     sticky and would otherwise be attributed to the next transfer.*/
+  spip->spi->SSPCR1 &= ~SPI_SSPCR1_SSE;
+  spip->spi->SSPICR = SPI_SSPICR_RORIC | SPI_SSPICR_RTIC;
+  spip->spi->SSPCR1 |= SPI_SSPCR1_SSE;
 }
-#endif /* SPI_SUPPORTS_CIRCULAR == TRUE */
 
 /**
  * @brief   Exchanges one frame using a polled wait.
