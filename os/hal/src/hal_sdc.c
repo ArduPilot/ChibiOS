@@ -734,17 +734,6 @@ bool sdcConnect(SDCDriver *sdcp) {
     goto failed;
   }
 
-  /* Switches to high speed.*/
-  if (detect_bus_clk(sdcp, &clk) != HAL_SUCCESS) {
-    goto failed;
-  }
-  sdc_lld_set_data_clk(sdcp, clk);
-
-  /* Not checking CRC here according to JEDEC Standard No. 84-B51 6.6.2 */
-  if (_sdc_wait_for_transfer_state_nocrc(sdcp) != HAL_SUCCESS) {
-    goto failed;
-  }
-
   /* Reads extended CSD if needed and possible.*/
   if (SDC_MODE_CARDTYPE_MMC == (sdcp->cardmode & SDC_MODE_CARDTYPE_MASK)) {
 
