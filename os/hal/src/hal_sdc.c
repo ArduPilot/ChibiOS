@@ -504,8 +504,15 @@ static bool _sdc_wait_for_transfer_state_internal(SDCDriver *sdcp,
                                                   bool crc_check) {
   uint32_t resp[1];
   bool cmd_fail;
+  systime_t last = osalOsGetSystemTimeX();
+  uint32_t elapsed = 0U;
 
   while (true) {
+    /* Accumulated so that the timeout can exceed the system time range.*/
+    systime_t now = osalOsGetSystemTimeX();
+    elapsed += (uint32_t)osalTimeDiffX(last, now);
+    last = now;
+
     if (crc_check) {
       cmd_fail = sdc_lld_send_cmd_short_crc(sdcp, MMCSD_CMD_SEND_STATUS, sdcp->rca, resp);
     }
@@ -523,6 +530,10 @@ static bool _sdc_wait_for_transfer_state_internal(SDCDriver *sdcp,
     case MMCSD_STS_DATA:
     case MMCSD_STS_RCV:
     case MMCSD_STS_PRG:
+      if (elapsed > SDC_TRANSFER_STATE_TIMEOUT * (uint32_t)OSAL_MS2I(1)) {
+        sdcp->errors |= SDC_DATA_TIMEOUT;
+        return HAL_FAILED;
+      }
 #if SDC_NICE_WAITING == TRUE
       osalThreadSleepMilliseconds(1);
 #endif
