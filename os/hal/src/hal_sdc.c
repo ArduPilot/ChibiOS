@@ -734,17 +734,6 @@ bool sdcConnect(SDCDriver *sdcp) {
     goto failed;
   }
 
-  /* Switches to high speed.*/
-  if (detect_bus_clk(sdcp, &clk) != HAL_SUCCESS) {
-    goto failed;
-  }
-  sdc_lld_set_data_clk(sdcp, clk);
-
-  /* Not checking CRC here according to JEDEC Standard No. 84-B51 6.6.2 */
-  if (_sdc_wait_for_transfer_state_nocrc(sdcp) != HAL_SUCCESS) {
-    goto failed;
-  }
-
   /* Reads extended CSD if needed and possible.*/
   if (SDC_MODE_CARDTYPE_MMC == (sdcp->cardmode & SDC_MODE_CARDTYPE_MASK)) {
 
@@ -774,6 +763,13 @@ bool sdcConnect(SDCDriver *sdcp) {
     goto failed;
   }
   sdc_lld_set_data_clk(sdcp, clk);
+
+  /* The MMC switch is an R1b command, the card is busy until the switch
+     is done. Not checking CRC here according to JEDEC Standard No. 84-B51
+     6.6.2 */
+  if (_sdc_wait_for_transfer_state_nocrc(sdcp) != HAL_SUCCESS) {
+    goto failed;
+  }
 
   /* Block length fixed at 512 bytes.*/
   if (sdc_lld_send_cmd_short_crc(sdcp, MMCSD_CMD_SET_BLOCKLEN,
