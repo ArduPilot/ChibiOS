@@ -485,6 +485,44 @@ void rp_clock_init(void) {
   }
 #endif
 
+  /* Copy .ramtext (RAMFUNC) section to SRAM before touching the PLL.
+   *
+   * CRT0 copies the vector table (INIT_VECTORS) and .data+.ramtext
+   * (INIT_DATA) AFTER calling __early_init(), which is where this
+   * function runs.  So when rp_clock_init() executes, the RAM fault
+   * handlers aren't in RAM yet - their VMA addresses are correct but
+   * the SRAM hasn't been populated.  If a fault occurs during the PLL
+   * switch (e.g. XIP timing glitch at the new higher frequency) the
+   * CPU jumps to the handler VMA (SRAM) but finds uninitialised memory,
+   * causing a double-fault lockup at PC=0xEFFFFFFE.
+   *
+   * Fix: copy just the .ramtext region now, before XOSC/PLL init, so
+   * the RAM fault handlers are live before the clock risk window.
+   * The linker exports __ramfunc_start__ (VMA) and __textramfunc_base__
+   * (LMA in flash) and __ramfunc_end__ (VMA end).
+   */
+  {
+    extern uint32_t __ramfunc_start__;  /* VMA: destination in SRAM      */
+    extern uint32_t __ramfunc_end__;    /* VMA: end of ramtext in SRAM    */
+    /* LMA of ramtext is immediately after the last item in .data in flash.
+     * The linker puts .ramtext inside the .data output section so its LMA
+     * follows __textdata_base__ + (size of .data before ramtext).
+     * We can compute it as: LMA = flash_base_of_.data + offset_of_ramtext.
+     * The most portable way is to use __textdata_base__ and walk past .data.
+     * ChibiOS ld exports __textdata_base__ for exactly this purpose. */
+    extern uint32_t __textdata_base__; /* LMA: start of .data+ramtext in flash */
+    extern uint32_t __data_base__;     /* VMA: start of .data in SRAM          */
+
+    /* Compute LMA of ramtext = textdata_base + (ramtext_vma - data_vma). */
+    uint32_t *src = &__textdata_base__ +
+                    (&__ramfunc_start__ - &__data_base__);
+    uint32_t *dst = &__ramfunc_start__;
+    uint32_t *end = &__ramfunc_end__;
+    while (dst < end) {
+      *dst++ = *src++;
+    }
+  }
+
   /* Start early tick generator for safety module timeouts. */
   rp_peripheral_unreset(RESETS_ALLREG_TIMER0);
 
