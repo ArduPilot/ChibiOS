@@ -30,11 +30,6 @@
 /*===========================================================================*/
 
 /**
- * @brief   Total number of DMA channels.
- */
-#define RP_DMA_CHANNELS                 12U
-
-/**
  * @brief   Checks if a DMA channels id is within the valid range.
  *
  * @param[in] id        DMA channels id
@@ -43,7 +38,7 @@
  * @retval true         correct DMA channel.
  */
 #define RP_DMA_IS_VALID_CHANNEL(chn)    (((chn) >= 0U) &&                   \
-                                         ((id) <= (RP_DMA_CHANNELS + 1U)))
+                                         ((chn) <= RP_DMA_NUM_CHANNELS))
 
 /**
  * @brief   Checks if a DMA priority is within the valid range.
@@ -58,7 +53,7 @@
 /**
  * @brief   Any channel selector.
  */
-#define RP_DMA_CHANNEL_ID_ANY           RP_DMA_CHANNELS
+#define RP_DMA_CHANNEL_ID_ANY           RP_DMA_NUM_CHANNELS
 
 /**
  * @brief   Returns a pointer to a @p rp_dma_channel_t structure.
@@ -94,7 +89,7 @@ typedef void (*rp_dmaisr_t)(void *p, uint32_t ct);
  */
 typedef struct {
   DMA_TypeDef           *dma;           /**< @brief Associated DMA.         */
-  DMA_Channel_Typedef   *channel;       /**< @brief Associated DMA channel. */
+  DMA_Channel_TypeDef   *channel;       /**< @brief Associated DMA channel. */
   uint32_t              chnidx;         /**< @brief Index to self in array. */
   uint32_t              chnmask;        /**< @brief Channel bit mask.       */
 } rp_dma_channel_t;
@@ -108,7 +103,7 @@ typedef struct {
 /*===========================================================================*/
 
 #if !defined(__DOXYGEN__)
-extern const rp_dma_channel_t __rp_dma_channels[RP_DMA_CHANNELS];
+extern const rp_dma_channel_t __rp_dma_channels[RP_DMA_NUM_CHANNELS];
 #endif
 
 #ifdef __cplusplus
@@ -150,6 +145,8 @@ __STATIC_INLINE bool dmaChannelIsBusyX(const rp_dma_channel_t *dmachp) {
 
 /**
  * @brief   Get and clears channel interrupts state.
+ * @note    Also clears INTR via INTS0/ISTS1 (W1C) to prevent stale
+ *          interrupts left by @p dmaChannelAbortX().
  *
  * @param[in] dmachp    pointer to a rp_dma_channel_t structure
  * @return              The content of @p CTRL_TRIG register before clearing
@@ -164,6 +161,9 @@ __STATIC_INLINE uint32_t dmaChannelGetAndClearInterrupts(const rp_dma_channel_t 
   dmachp->channel->CTRL_TRIG = ctrl_trig |
                                DMA_CTRL_TRIG_READ_ERROR |
                                DMA_CTRL_TRIG_WRITE_ERROR;
+
+  dmachp->dma->INTS0 = dmachp->chnmask;
+  dmachp->dma->INTS1 = dmachp->chnmask;
 
   return ctrl_trig;
 }
@@ -233,6 +233,13 @@ __STATIC_INLINE void dmaChannelSetDestinationX(const rp_dma_channel_t *dmachp,
 
 /**
  * @brief   Setup of the DMA transfer counter.
+ * @note    The value is the RELOAD value: it is copied into the live
+ *          transfer counter each time the channel is triggered, it does
+ *          not affect a sequence already in progress.
+ * @note    On the RP2350 the @p TRANS_COUNT bits [31:28] are the count MODE
+ *          field (NORMAL, TRIGGER_SELF, ENDLESS), the count is limited to
+ *          28 bits and the mode is enforced to NORMAL so that an oversized
+ *          count cannot silently switch the channel mode.
  *
  * @param[in] dmachp    pointer to a rp_dma_channel_t structure
  * @param[in] n         value to be written in the @p TRANS_COUNT register
@@ -244,7 +251,39 @@ __STATIC_INLINE void dmaChannelSetCounterX(const rp_dma_channel_t *dmachp,
 
   osalDbgAssert(dmaChannelIsBusyX(dmachp) == false, "channel is busy");
 
+#if defined(RP2350)
+  osalDbgAssert((n & DMA_TRANS_COUNT_MODE_Msk) == 0U, "count exceeds 28 bits");
+
+  dmachp->channel->TRANS_COUNT = (n & ~DMA_TRANS_COUNT_MODE_Msk) |
+                                 DMA_TRANS_COUNT_MODE_NORMAL;
+#else
   dmachp->channel->TRANS_COUNT = n;
+#endif
+}
+
+/**
+ * @brief   Returns the DMA transfer counter.
+ * @details Reads the live transfer counter: the number of transfers
+ *          remaining in the current sequence while the channel runs,
+ *          zero after a completed sequence. A value written through
+ *          @p dmaChannelSetCounterX() is the reload value and is not
+ *          visible here until the channel is next triggered.
+ * @note    On a busy channel the value is a moving snapshot.
+ * @note    On the RP2350 the @p TRANS_COUNT bits [31:28] are the count
+ *          MODE field; it is masked off so only the count is returned.
+ *
+ * @param[in] dmachp    pointer to a rp_dma_channel_t structure
+ * @return              The remaining transfer count.
+ *
+ * @special
+ */
+__STATIC_INLINE uint32_t dmaChannelGetCounterX(const rp_dma_channel_t *dmachp) {
+
+#if defined(RP2350)
+  return dmachp->channel->TRANS_COUNT & ~DMA_TRANS_COUNT_MODE_Msk;
+#else
+  return dmachp->channel->TRANS_COUNT;
+#endif
 }
 
 /**
@@ -268,16 +307,53 @@ __STATIC_INLINE void dmaChannelSetModeX(const rp_dma_channel_t *dmachp,
 
 /**
  * @brief   Aborts the current transfer on a DMA channel.
+ * @note    EN and CHAIN_TO are cleared before asserting CHAN_ABORT to
+ *          prevent post-abort re-triggering (RP2350-E5).
+ * @note    Implements the RP2040-E13 workaround: the channel interrupt
+ *          enables are masked around the abort, completion of the
+ *          in-flight transfer is awaited through @p BUSY rather than
+ *          only @p CHAN_ABORT, and the spurious completion status the
+ *          aborted transfer may raise is discarded before the enables
+ *          are restored. The sequence is also correct on RP2350.
  *
  * @param[in] dmachp    pointer to a rp_dma_channel_t structure
  *
  * @special
  */
 __STATIC_INLINE void dmaChannelAbortX(const rp_dma_channel_t *dmachp) {
+  uint32_t inte0, inte1;
 
+  /* RP2040-E13: a transfer still in flight when the abort is requested
+     can complete afterwards and raise its completion interrupt; the
+     channel interrupt enables are saved and masked for the duration.*/
+  inte0 = dmachp->dma->INTE0 & dmachp->chnmask;
+  inte1 = dmachp->dma->INTE1 & dmachp->chnmask;
+  dmachp->dma->CLR.INTE0 = dmachp->chnmask;
+  dmachp->dma->CLR.INTE1 = dmachp->chnmask;
+
+  /* Clear EN and set CHAIN_TO to self (no chaining) per RP2350-E5.
+     W1C error flags are masked to zero to preserve them. */
+  dmachp->channel->CTRL_TRIG = (dmachp->channel->CTRL_TRIG &
+                                ~(DMA_CTRL_TRIG_EN |
+                                  DMA_CTRL_TRIG_CHAIN_TO_Msk |
+                                  DMA_CTRL_TRIG_READ_ERROR |
+                                  DMA_CTRL_TRIG_WRITE_ERROR)) |
+                               DMA_CTRL_TRIG_CHAIN_TO(dmachp->chnidx);
   dmachp->dma->SET.CHAN_ABORT = dmachp->chnmask;
   while ((dmachp->dma->CHAN_ABORT & dmachp->chnmask) != 0U) {
   }
+
+  /* RP2040-E13: CHAN_ABORT can clear while the aborted transfer is
+     still completing; BUSY is the authoritative indication.*/
+  while ((dmachp->channel->CTRL_TRIG & DMA_CTRL_TRIG_BUSY) != 0U) {
+  }
+
+  /* Discarding the completion the aborted transfer may have raised,
+     then restoring the interrupt enables.*/
+  dmachp->dma->INTS0 = dmachp->chnmask;
+  dmachp->dma->INTS1 = dmachp->chnmask;
+  dmachp->dma->SET.INTE0 = inte0;
+  dmachp->dma->SET.INTE1 = inte1;
 }
 
 /**

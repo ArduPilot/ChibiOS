@@ -42,11 +42,6 @@
 /* Driver local functions.                                                   */
 /*===========================================================================*/
 
-#if !defined(HAL_LLD_GET_CNT_VALUE)
-/* Stub type if the LLD does not implement the timeout functionality.*/
-typedef unsigned halcnt_t;
-#endif
-
 static inline uint32_t get_frequency(void) {
 
 #if defined(HAL_LLD_GET_CNT_FREQUENCY)

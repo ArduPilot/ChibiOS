@@ -52,12 +52,37 @@ SPIDriver SPID1;
 /* Driver local variables and types.                                         */
 /*===========================================================================*/
 
-static const uint16_t dummytx = 0xFFFFU;
+/* Deliberately not const: the TX DMA reads this word once per frame during
+   ignore and receive operations, keeping it in RAM avoids DMA fetches
+   through XIP, which is unavailable while the flash is erased or
+   programmed.*/
+static uint16_t dummytx = 0xFFFFU;
 static uint16_t dummyrx;
 
 /*===========================================================================*/
 /* Driver local functions.                                                   */
 /*===========================================================================*/
+
+/**
+ * @brief   Discards a pending TX DMA completion.
+ * @details The TX sequence of a transfer ends before the RX one and its
+ *          completion is only meaningful in case of error, which stops
+ *          the transfer. When the RX channel has the lower index the
+ *          shared DMA handler serves the RX completion first, a transfer
+ *          started from the end callback, or by a thread woken on the
+ *          other core, would then find the TX completion of the previous
+ *          transfer still pending and the handler would serve it on the
+ *          restarted, busy, channel. The RX completion handler discards
+ *          the TX event before the transfer is ended, the event is also
+ *          discarded before the channels are armed again.
+ *
+ * @param[in] spip      pointer to the @p SPIDriver object
+ */
+static void spi_lld_discard_tx_event(SPIDriver *spip) {
+
+  spip->dmatx->dma->INTS0 = spip->dmatx->chnmask;
+  spip->dmatx->dma->INTS1 = spip->dmatx->chnmask;
+}
 
 /**
  * @brief   Shared end-of-rx service routine.
@@ -77,6 +102,10 @@ static void spi_lld_serve_rx_interrupt(SPIDriver *spip, uint32_t ct) {
     RP_SPI_DMA_ERROR_HOOK(spip);
 #endif
   }
+
+  /* The TX sequence ends before the RX one, its completion is consumed
+     here, before the transfer is ended, whatever the channels order.*/
+  spi_lld_discard_tx_event(spip);
 
   /* Portable SPI ISR code defined in the high level driver, note, it is
      a macro.*/
@@ -165,34 +194,66 @@ void spi_lld_start(SPIDriver *spip) {
     else if (&SPID0 == spip) {
       spip->dmarx = dmaChannelAllocI(RP_SPI_SPI0_RX_DMA_CHANNEL,
                                      RP_IRQ_SPI0_PRIORITY,
-                                    (rp_dmaisr_t)spi_lld_serve_rx_interrupt,
-                                    (void *)spip);
-      osalDbgAssert(spip->dmarx != NULL, "unable to allocate stream");
+                                     (rp_dmaisr_t)spi_lld_serve_rx_interrupt,
+                                     (void *)spip);
+      if (spip->dmarx == NULL) {
+        /* A fixed-channel allocation failure is a static configuration
+           conflict, continuing would dereference NULL later.*/
+        osalDbgAssert(false, "no RX DMA channel");
+        /* Formally an API-class function, every in-tree OSAL implements it
+           as an any-state halt (RT/NIL delegate to chSysHalt), which is
+           what this deterministic configuration failure requires.*/
+        osalSysHalt("SPI DMA alloc");
+      }
       spip->dmatx = dmaChannelAllocI(RP_SPI_SPI0_TX_DMA_CHANNEL,
                                      RP_IRQ_SPI0_PRIORITY,
                                      (rp_dmaisr_t)spi_lld_serve_tx_interrupt,
                                      (void *)spip);
-      osalDbgAssert(spip->dmatx != NULL, "unable to allocate stream");
+      if (spip->dmatx == NULL) {
+        dmaChannelFreeI(spip->dmarx);
+        spip->dmarx = NULL;
+        osalDbgAssert(false, "no TX DMA channel");
+        /* Formally an API-class function, every in-tree OSAL implements it
+           as an any-state halt (RT/NIL delegate to chSysHalt), which is
+           what this deterministic configuration failure requires.*/
+        osalSysHalt("SPI DMA alloc");
+      }
       dmaChannelEnableInterruptX(spip->dmarx);
       dmaChannelEnableInterruptX(spip->dmatx);
-      hal_lld_peripheral_unreset(RESETS_ALLREG_SPI0);
+      rp_peripheral_unreset(RESETS_ALLREG_SPI0);
     }
 #endif
 #if RP_SPI_USE_SPI1 == TRUE
     else if (&SPID1 == spip) {
       spip->dmarx = dmaChannelAllocI(RP_SPI_SPI1_RX_DMA_CHANNEL,
                                      RP_IRQ_SPI1_PRIORITY,
-                                    (rp_dmaisr_t)spi_lld_serve_rx_interrupt,
-                                    (void *)spip);
-      osalDbgAssert(spip->dmarx != NULL, "unable to allocate stream");
+                                     (rp_dmaisr_t)spi_lld_serve_rx_interrupt,
+                                     (void *)spip);
+      if (spip->dmarx == NULL) {
+        /* A fixed-channel allocation failure is a static configuration
+           conflict, continuing would dereference NULL later.*/
+        osalDbgAssert(false, "no RX DMA channel");
+        /* Formally an API-class function, every in-tree OSAL implements it
+           as an any-state halt (RT/NIL delegate to chSysHalt), which is
+           what this deterministic configuration failure requires.*/
+        osalSysHalt("SPI DMA alloc");
+      }
       spip->dmatx = dmaChannelAllocI(RP_SPI_SPI1_TX_DMA_CHANNEL,
                                      RP_IRQ_SPI1_PRIORITY,
                                      (rp_dmaisr_t)spi_lld_serve_tx_interrupt,
                                      (void *)spip);
-      osalDbgAssert(spip->dmatx != NULL, "unable to allocate stream");
+      if (spip->dmatx == NULL) {
+        dmaChannelFreeI(spip->dmarx);
+        spip->dmarx = NULL;
+        osalDbgAssert(false, "no TX DMA channel");
+        /* Formally an API-class function, every in-tree OSAL implements it
+           as an any-state halt (RT/NIL delegate to chSysHalt), which is
+           what this deterministic configuration failure requires.*/
+        osalSysHalt("SPI DMA alloc");
+      }
       dmaChannelEnableInterruptX(spip->dmarx);
       dmaChannelEnableInterruptX(spip->dmatx);
-      hal_lld_peripheral_unreset(RESETS_ALLREG_SPI1);
+      rp_peripheral_unreset(RESETS_ALLREG_SPI1);
     }
 #endif
     else {
@@ -240,6 +301,12 @@ void spi_lld_stop(SPIDriver *spip) {
 
   if (spip->state == SPI_READY) {
 
+    /* DMA interrupts disabled on both cores first, the stop can be
+       performed by the core that did not start the driver and a
+       cross-core channel free requires the enables to be clear.*/
+    dmaChannelDisableInterruptX(spip->dmarx);
+    dmaChannelDisableInterruptX(spip->dmatx);
+
     /* SPI disables.*/
     spip->spi->SSPCR1  = 0U;
     dmaChannelFreeI(spip->dmarx);
@@ -251,12 +318,12 @@ void spi_lld_stop(SPIDriver *spip) {
     }
 #if RP_SPI_USE_SPI0 == TRUE
     else if (&SPID0 == spip) {
-      hal_lld_peripheral_reset(RESETS_ALLREG_SPI0);
+      rp_peripheral_reset(RESETS_ALLREG_SPI0);
     }
 #endif
 #if RP_SPI_USE_SPI1 == TRUE
     else if (&SPID1 == spip) {
-      hal_lld_peripheral_reset(RESETS_ALLREG_SPI1);
+      rp_peripheral_reset(RESETS_ALLREG_SPI1);
     }
 #endif
     else {
@@ -265,32 +332,8 @@ void spi_lld_stop(SPIDriver *spip) {
   }
 }
 
-#if (SPI_SELECT_MODE == SPI_SELECT_MODE_LLD) || defined(__DOXYGEN__)
-/**
- * @brief   Asserts the slave select signal and prepares for transfers.
- *
- * @param[in] spip      pointer to the @p SPIDriver object
- *
- * @notapi
- */
-void spi_lld_select(SPIDriver *spip) {
-
-  /* No implementation on RP.*/
-}
-
-/**
- * @brief   Deasserts the slave select signal.
- * @details The previously selected peripheral is unselected.
- *
- * @param[in] spip      pointer to the @p SPIDriver object
- *
- * @notapi
- */
-void spi_lld_unselect(SPIDriver *spip) {
-
-  /* No implementation on RP.*/
-}
-#endif
+/* SPI_SELECT_MODE_LLD is rejected at compile time in hal_spi_lld.h, so
+   no spi_lld_select()/spi_lld_unselect() implementations exist here.*/
 
 /**
  * @brief   Ignores data on the SPI bus.
@@ -304,6 +347,8 @@ void spi_lld_unselect(SPIDriver *spip) {
  * @notapi
  */
 void spi_lld_ignore(SPIDriver *spip, size_t n) {
+
+  spi_lld_discard_tx_event(spip);
 
   dmaChannelSetDestinationX(spip->dmarx, (uint32_t)&dummyrx);
   dmaChannelSetCounterX(spip->dmarx, (uint32_t)n);
@@ -335,6 +380,8 @@ void spi_lld_ignore(SPIDriver *spip, size_t n) {
 void spi_lld_exchange(SPIDriver *spip, size_t n,
                       const void *txbuf, void *rxbuf) {
 
+  spi_lld_discard_tx_event(spip);
+
   dmaChannelSetDestinationX(spip->dmarx, (uint32_t)rxbuf);
   dmaChannelSetCounterX(spip->dmarx, (uint32_t)n);
   dmaChannelSetModeX(spip->dmarx, spip->rxdmamode | DMA_CTRL_TRIG_INCR_WRITE);
@@ -362,6 +409,8 @@ void spi_lld_exchange(SPIDriver *spip, size_t n,
  */
 void spi_lld_send(SPIDriver *spip, size_t n, const void *txbuf) {
 
+  spi_lld_discard_tx_event(spip);
+
   dmaChannelSetDestinationX(spip->dmarx, (uint32_t)&dummyrx);
   dmaChannelSetCounterX(spip->dmarx, (uint32_t)n);
   dmaChannelSetModeX(spip->dmarx, spip->rxdmamode);
@@ -388,6 +437,8 @@ void spi_lld_send(SPIDriver *spip, size_t n, const void *txbuf) {
  * @notapi
  */
 void spi_lld_receive(SPIDriver *spip, size_t n, void *rxbuf) {
+
+  spi_lld_discard_tx_event(spip);
 
   dmaChannelSetDestinationX(spip->dmarx, (uint32_t)rxbuf);
   dmaChannelSetCounterX(spip->dmarx, (uint32_t)n);
@@ -431,10 +482,10 @@ void spi_lld_abort(SPIDriver *spip) {
  */
 uint16_t spi_lld_polled_exchange(SPIDriver *spip, uint16_t frame) {
 
-  (void)spip;
-  (void)frame;
-
-  return 0;
+  spip->spi->SSPDR = (uint32_t)frame;
+  while ((spip->spi->SSPSR & SPI_SSPSR_RNE) == 0U)
+    ;
+  return (uint16_t)spip->spi->SSPDR;
 }
 
 #endif /* HAL_USE_SPI == TRUE */

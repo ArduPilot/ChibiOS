@@ -58,10 +58,10 @@ typedef struct {
 #if (OSAL_ST_MODE == OSAL_ST_MODE_FREERUNNING) || defined(__DOXYGEN__)
 #if (ST_LLD_NUM_ALARMS > 1) || defined(__DOXYGEN__)
 static const alarm_irq_t alarm_irqs[ST_LLD_NUM_ALARMS] = {
-  {RP_TIMER_IRQ0_NUMBER, RP_IRQ_TIMER_ALARM0_PRIORITY},
-  {RP_TIMER_IRQ1_NUMBER, RP_IRQ_TIMER_ALARM1_PRIORITY},
-  {RP_TIMER_IRQ2_NUMBER, RP_IRQ_TIMER_ALARM2_PRIORITY},
-  {RP_TIMER_IRQ3_NUMBER, RP_IRQ_TIMER_ALARM3_PRIORITY}
+  {RP_TIMER0_IRQ0_NUMBER, RP_IRQ_TIMER0_ALARM0_PRIORITY},
+  {RP_TIMER0_IRQ1_NUMBER, RP_IRQ_TIMER0_ALARM1_PRIORITY},
+  {RP_TIMER0_IRQ2_NUMBER, RP_IRQ_TIMER0_ALARM2_PRIORITY},
+  {RP_TIMER0_IRQ3_NUMBER, RP_IRQ_TIMER0_ALARM3_PRIORITY}
 };
 #endif
 #endif
@@ -101,21 +101,26 @@ OSAL_IRQ_HANDLER(SysTick_Handler) {
  *
  * @isr
  */
-OSAL_IRQ_HANDLER(RP_TIMER_IRQ0_HANDLER) {
+OSAL_IRQ_HANDLER(RP_TIMER0_IRQ0_HANDLER) {
 
   OSAL_IRQ_PROLOGUE();
 
-  osalDbgAssert((TIMER->INTS & TIMER_INTS_ALARM0) != 0U, "not pending");
-
-  TIMER->INTR = TIMER_INTR_ALARM0;
+  /* Dismissing spurious wakeups, the alarm can be stopped or re-armed
+     from within a critical section while its interrupt is already
+     latched and pended in the NVIC, in that case the callback must not
+     be invoked. The status is cleared only when the alarm is pending,
+     so a re-armed alarm firing during the check is not lost.*/
+  if ((TIMER0->INTS & TIMER_INTS_ALARM0) != 0U) {
+    TIMER0->INTR = TIMER_INTR_ALARM0;
 
 #if defined(ST_LLD_ALARM0_STATIC_CB)
-  ST_LLD_ALARM0_STATIC_CB();
+    ST_LLD_ALARM0_STATIC_CB();
 #else
-  if (st_callbacks[0] != NULL) {
-    st_callbacks[0](0U);
-  }
+    if (st_callbacks[0] != NULL) {
+      st_callbacks[0](0U);
+    }
 #endif
+  }
 
   OSAL_IRQ_EPILOGUE();
 }
@@ -127,21 +132,26 @@ OSAL_IRQ_HANDLER(RP_TIMER_IRQ0_HANDLER) {
  *
  * @isr
  */
-OSAL_IRQ_HANDLER(RP_TIMER_IRQ1_HANDLER) {
+OSAL_IRQ_HANDLER(RP_TIMER0_IRQ1_HANDLER) {
 
   OSAL_IRQ_PROLOGUE();
 
-  osalDbgAssert((TIMER->INTS & TIMER_INTS_ALARM1) != 0U, "not pending");
-
-  TIMER->INTR = TIMER_INTR_ALARM1;
+  /* Dismissing spurious wakeups, the alarm can be stopped or re-armed
+     from within a critical section while its interrupt is already
+     latched and pended in the NVIC, in that case the callback must not
+     be invoked. The status is cleared only when the alarm is pending,
+     so a re-armed alarm firing during the check is not lost.*/
+  if ((TIMER0->INTS & TIMER_INTS_ALARM1) != 0U) {
+    TIMER0->INTR = TIMER_INTR_ALARM1;
 
 #if defined(ST_LLD_ALARM1_STATIC_CB)
-  ST_LLD_ALARM1_STATIC_CB();
+    ST_LLD_ALARM1_STATIC_CB();
 #else
-  if (st_callbacks[1] != NULL) {
-    st_callbacks[1](1U);
-  }
+    if (st_callbacks[1] != NULL) {
+      st_callbacks[1](1U);
+    }
 #endif
+  }
 
   OSAL_IRQ_EPILOGUE();
 }
@@ -153,21 +163,26 @@ OSAL_IRQ_HANDLER(RP_TIMER_IRQ1_HANDLER) {
  *
  * @isr
  */
-OSAL_IRQ_HANDLER(RP_TIMER_IRQ2_HANDLER) {
+OSAL_IRQ_HANDLER(RP_TIMER0_IRQ2_HANDLER) {
 
   OSAL_IRQ_PROLOGUE();
 
-  osalDbgAssert((TIMER->INTS & TIMER_INTS_ALARM2) != 0U, "not pending");
-
-  TIMER->INTR = TIMER_INTR_ALARM2;
+  /* Dismissing spurious wakeups, the alarm can be stopped or re-armed
+     from within a critical section while its interrupt is already
+     latched and pended in the NVIC, in that case the callback must not
+     be invoked. The status is cleared only when the alarm is pending,
+     so a re-armed alarm firing during the check is not lost.*/
+  if ((TIMER0->INTS & TIMER_INTS_ALARM2) != 0U) {
+    TIMER0->INTR = TIMER_INTR_ALARM2;
 
 #if defined(ST_LLD_ALARM2_STATIC_CB)
-  ST_LLD_ALARM2_STATIC_CB();
+    ST_LLD_ALARM2_STATIC_CB();
 #else
-  if (st_callbacks[2] != NULL) {
-    st_callbacks[2](2U);
-  }
+    if (st_callbacks[2] != NULL) {
+      st_callbacks[2](2U);
+    }
 #endif
+  }
 
   OSAL_IRQ_EPILOGUE();
 }
@@ -179,21 +194,26 @@ OSAL_IRQ_HANDLER(RP_TIMER_IRQ2_HANDLER) {
  *
  * @isr
  */
-OSAL_IRQ_HANDLER(RP_TIMER_IRQ3_HANDLER) {
+OSAL_IRQ_HANDLER(RP_TIMER0_IRQ3_HANDLER) {
 
   OSAL_IRQ_PROLOGUE();
 
-  osalDbgAssert((TIMER->INTS & TIMER_INTS_ALARM3) != 0U, "not pending");
-
-  TIMER->INTR = TIMER_INTR_ALARM3;
+  /* Dismissing spurious wakeups, the alarm can be stopped or re-armed
+     from within a critical section while its interrupt is already
+     latched and pended in the NVIC, in that case the callback must not
+     be invoked. The status is cleared only when the alarm is pending,
+     so a re-armed alarm firing during the check is not lost.*/
+  if ((TIMER0->INTS & TIMER_INTS_ALARM3) != 0U) {
+    TIMER0->INTR = TIMER_INTR_ALARM3;
 
 #if defined(ST_LLD_ALARM3_STATIC_CB)
-  ST_LLD_ALARM3_STATIC_CB();
+    ST_LLD_ALARM3_STATIC_CB();
 #else
-  if (st_callbacks[3] != NULL) {
-    st_callbacks[3](3U);
-  }
+    if (st_callbacks[3] != NULL) {
+      st_callbacks[3](3U);
+    }
 #endif
+  }
 
   OSAL_IRQ_EPILOGUE();
 }
@@ -215,17 +235,17 @@ void st_lld_init(void) {
 #if OSAL_ST_MODE == OSAL_ST_MODE_FREERUNNING
   /* The timer needs to stop during debug or the virtual timers list would
      go out of sync.*/
-  TIMER->DBGPAUSE   = TIMER_DBGPAUSE_DBG0 | TIMER_DBGPAUSE_DBG1;
+  TIMER0->DBGPAUSE  = TIMER_DBGPAUSE_DBG0 | TIMER_DBGPAUSE_DBG1;
 
   /* Comparators and counter initially at zero.*/
-  TIMER->TIMELW     = 0U;
-  TIMER->TIMEHW     = 0U;
-  TIMER->ALARM[0]   = 0U;
-  TIMER->ALARM[1]   = 0U;
-  TIMER->ALARM[2]   = 0U;
-  TIMER->ALARM[3]   = 0U;
-  TIMER->INTE       = 0U;
-  TIMER->INTR       = TIMER_INTR_ALARM3 | TIMER_INTR_ALARM2 |
+  TIMER0->TIMELW    = 0U;
+  TIMER0->TIMEHW    = 0U;
+  TIMER0->ALARM[0]  = 0U;
+  TIMER0->ALARM[1]  = 0U;
+  TIMER0->ALARM[2]  = 0U;
+  TIMER0->ALARM[3]  = 0U;
+  TIMER0->INTE      = 0U;
+  TIMER0->INTR      = TIMER_INTR_ALARM3 | TIMER_INTR_ALARM2 |
                       TIMER_INTR_ALARM1 | TIMER_INTR_ALARM0;
 
 #endif /* OSAL_ST_MODE == OSAL_ST_MODE_FREERUNNING */
@@ -240,7 +260,7 @@ void st_lld_init(void) {
 void st_lld_bind(void) {
 
 #if OSAL_ST_MODE == OSAL_ST_MODE_FREERUNNING
-  nvicEnableVector(RP_TIMER_IRQ0_NUMBER, RP_IRQ_TIMER_ALARM0_PRIORITY);
+  nvicEnableVector(RP_TIMER0_IRQ0_NUMBER, RP_IRQ_TIMER0_ALARM0_PRIORITY);
 #endif
 #if OSAL_ST_MODE == OSAL_ST_MODE_PERIODIC
   uint32_t  timer_clk = RP_CORE_CLK;
