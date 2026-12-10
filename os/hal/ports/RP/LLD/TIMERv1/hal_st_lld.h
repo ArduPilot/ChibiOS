@@ -34,7 +34,18 @@
 /**
  * @brief   Number of supported alarms.
  */
-#define ST_LLD_NUM_ALARMS                   4U
+#define ST_LLD_NUM_ALARMS                   RP_ST_NUM_ALARMS
+
+/**
+ * @brief   Missed deadline window.
+ * @details The TIMER alarms fire on an exact 32-bit match, a deadline that
+ *          the counter has already passed is only matched after the counter
+ *          wraps. A deadline less than this many ticks behind the counter is
+ *          taken as missed and re-armed, any other deadline is in the future,
+ *          up to 2^32 - @p RP_ST_MISSED_WINDOW ticks ahead. The value is the
+ *          headroom the kernel keeps below @p VT_MAX_DELAY.
+ */
+#define RP_ST_MISSED_WINDOW                 0x10000U
 
 /**
  * @brief   Static callback for alarm 0.
@@ -77,31 +88,31 @@
 #endif
 
 /**
- * @brief   TIMER alarm 0 IRQ priority.
+ * @brief   TIMER0 alarm 0 IRQ priority.
  */
-#if !defined(RP_IRQ_TIMER_ALARM0_PRIORITY) || defined(__DOXYGEN__)
-#define RP_IRQ_TIMER_ALARM0_PRIORITY        2
+#if !defined(RP_IRQ_TIMER0_ALARM0_PRIORITY) || defined(__DOXYGEN__)
+#define RP_IRQ_TIMER0_ALARM0_PRIORITY        2
 #endif
 
 /**
- * @brief   TIMER alarm 1 IRQ priority.
+ * @brief   TIMER0 alarm 1 IRQ priority.
  */
-#if !defined(RP_IRQ_TIMER_ALARM1_PRIORITY) || defined(__DOXYGEN__)
-#define RP_IRQ_TIMER_ALARM1_PRIORITY        2
+#if !defined(RP_IRQ_TIMER0_ALARM1_PRIORITY) || defined(__DOXYGEN__)
+#define RP_IRQ_TIMER0_ALARM1_PRIORITY        2
 #endif
 
 /**
- * @brief   TIMER alarm 2 IRQ priority.
+ * @brief   TIMER0 alarm 2 IRQ priority.
  */
-#if !defined(RP_IRQ_TIMER_ALARM2_PRIORITY) || defined(__DOXYGEN__)
-#define RP_IRQ_TIMER_ALARM2_PRIORITY        2
+#if !defined(RP_IRQ_TIMER0_ALARM2_PRIORITY) || defined(__DOXYGEN__)
+#define RP_IRQ_TIMER0_ALARM2_PRIORITY        2
 #endif
 
 /**
- * @brief   TIMER alarm 3 IRQ priority.
+ * @brief   TIMER0 alarm 3 IRQ priority.
  */
-#if !defined(RP_IRQ_TIMER_ALARM3_PRIORITY) || defined(__DOXYGEN__)
-#define RP_IRQ_TIMER_ALARM3_PRIORITY        2
+#if !defined(RP_IRQ_TIMER0_ALARM3_PRIORITY) || defined(__DOXYGEN__)
+#define RP_IRQ_TIMER0_ALARM3_PRIORITY        2
 #endif
 /** @} */
 
@@ -130,6 +141,30 @@
 #define RP_ST_USE_SYSTICK                   FALSE
 #define RP_ST_USE_TIMER                     FALSE
 
+#endif
+
+#if RP_ST_USE_SYSTICK == TRUE
+#if !OSAL_IRQ_IS_VALID_PRIORITY(RP_IRQ_SYSTICK_PRIORITY)
+#error "invalid IRQ priority assigned to SysTick"
+#endif
+#endif
+
+#if RP_ST_USE_TIMER == TRUE
+#if !OSAL_IRQ_IS_VALID_PRIORITY(RP_IRQ_TIMER0_ALARM0_PRIORITY)
+#error "invalid IRQ priority assigned to TIMER0 alarm 0"
+#endif
+
+#if !OSAL_IRQ_IS_VALID_PRIORITY(RP_IRQ_TIMER0_ALARM1_PRIORITY)
+#error "invalid IRQ priority assigned to TIMER0 alarm 1"
+#endif
+
+#if !OSAL_IRQ_IS_VALID_PRIORITY(RP_IRQ_TIMER0_ALARM2_PRIORITY)
+#error "invalid IRQ priority assigned to TIMER0 alarm 2"
+#endif
+
+#if !OSAL_IRQ_IS_VALID_PRIORITY(RP_IRQ_TIMER0_ALARM3_PRIORITY)
+#error "invalid IRQ priority assigned to TIMER0 alarm 3"
+#endif
 #endif
 
 /*===========================================================================*/
@@ -170,13 +205,32 @@ extern "C" {
  */
 __STATIC_INLINE systime_t st_lld_get_counter(void) {
 
-  return (systime_t)TIMER->TIMERAWL;
+  return (systime_t)TIMER0->TIMERAWL;
+}
+
+/**
+ * @brief   Determines if a deadline has been missed.
+ *
+ * @param[in] abstime   the deadline
+ * @param[in] now       the current counter value
+ * @return              The deadline status.
+ * @retval false        if the deadline is in the future.
+ * @retval true         if the deadline is less than @p RP_ST_MISSED_WINDOW
+ *                      ticks behind @p now.
+ *
+ * @notapi
+ */
+__STATIC_INLINE bool st_lld_is_deadline_missed(uint32_t abstime,
+                                               uint32_t now) {
+
+  return (uint32_t)(now - abstime) < RP_ST_MISSED_WINDOW;
 }
 
 /**
  * @brief   Starts the alarm.
  * @note    Makes sure that no spurious alarms are triggered after
  *          this call.
+ * @note    Uses atomic SET/CLR registers for dual-core safe INTE access.
  *
  * @param[in] abstime   the time to be set for the first alarm
  *
@@ -184,19 +238,25 @@ __STATIC_INLINE systime_t st_lld_get_counter(void) {
  */
 __STATIC_INLINE void st_lld_start_alarm(systime_t abstime) {
 
-  TIMER->ALARM[0]       = (uint32_t)abstime;
-  TIMER->INTR           = (1U << 0);
-  TIMER->INTE          |= (1U << 0);
+  TIMER0->ALARM[0]       = (uint32_t)abstime;
+  TIMER0->INTR           = (1U << 0);
+  TIMER0->SET.INTE       = (1U << 0);
+  /* Re-arm if abstime has been missed to avoid ~71 min wait for counter
+     wrap, see RP_ST_MISSED_WINDOW. */
+  if (st_lld_is_deadline_missed((uint32_t)abstime, TIMER0->TIMERAWL)) {
+    TIMER0->ALARM[0]     = TIMER0->TIMERAWL + 2U;
+  }
 }
 
 /**
  * @brief   Stops the alarm interrupt.
+ * @note    Uses atomic CLR register for dual-core safe INTE access.
  *
  * @notapi
  */
 __STATIC_INLINE void st_lld_stop_alarm(void) {
 
-  TIMER->INTE          &= ~(1U << 0);
+  TIMER0->CLR.INTE       = (1U << 0);
 }
 
 /**
@@ -207,8 +267,31 @@ __STATIC_INLINE void st_lld_stop_alarm(void) {
  * @notapi
  */
 __STATIC_INLINE void st_lld_set_alarm(systime_t abstime) {
+  uint32_t target = (uint32_t)abstime;
 
-  TIMER->ALARM[0]       = (uint32_t)abstime;
+  TIMER0->ALARM[0] = target;
+  /* Verify-and-retry: the counter can pass the programmed value between
+     the check and the store (an interrupt or bus stall in the window
+     recreates the ~71 min wrap wait), so the deadline is re-armed until
+     either it is outside the missed window (see RP_ST_MISSED_WINDOW) or
+     the compare has genuinely fired (ARMED bit cleared by hardware). ARMED is sampled immediately
+     before deciding to re-arm so a firing that lands mid-check is seen
+     in the narrowest possible window; the residual race, firing between
+     that read and the store, can at worst produce one spurious alarm
+     interrupt which the ST layer tolerates - the opposite failure, not
+     re-arming a missed deadline, is the one that must not happen. */
+  while (true) {
+    uint32_t now = TIMER0->TIMERAWL;
+
+    if (!st_lld_is_deadline_missed(target, now)) {
+      break;
+    }
+    if ((TIMER0->ARMED & 1U) == 0U) {
+      break;
+    }
+    target = now + 2U;
+    TIMER0->ALARM[0] = target;
+  }
 }
 
 /**
@@ -220,7 +303,7 @@ __STATIC_INLINE void st_lld_set_alarm(systime_t abstime) {
  */
 __STATIC_INLINE systime_t st_lld_get_alarm(void) {
 
-  return (systime_t)TIMER->ALARM[0];
+  return (systime_t)TIMER0->ALARM[0];
 }
 
 /**
@@ -234,7 +317,7 @@ __STATIC_INLINE systime_t st_lld_get_alarm(void) {
  */
 __STATIC_INLINE bool st_lld_is_alarm_active(void) {
 
-  return (bool)((TIMER->INTE & (1U << 0)) != 0U);
+  return (bool)((TIMER0->INTE & (1U << 0)) != 0U);
 }
 
 #if (ST_LLD_NUM_ALARMS > 1) || defined(__DOXYGEN__)
@@ -252,10 +335,14 @@ __STATIC_INLINE bool st_lld_is_alarm_active(void) {
  */
 __STATIC_INLINE void st_lld_start_alarm_n(unsigned alarm, systime_t abstime) {
 
-
-  TIMER->ALARM[alarm]   = (uint32_t)abstime;
-  TIMER->INTR           = (1U << alarm);
-  TIMER->INTE          |= (1U << alarm);
+  TIMER0->ALARM[alarm]   = (uint32_t)abstime;
+  TIMER0->INTR           = (1U << alarm);
+  TIMER0->SET.INTE       = (1U << alarm);
+  /* Re-arm if abstime has been missed to avoid ~71 min wait for counter
+     wrap, see RP_ST_MISSED_WINDOW. */
+  if (st_lld_is_deadline_missed((uint32_t)abstime, TIMER0->TIMERAWL)) {
+    TIMER0->ALARM[alarm] = TIMER0->TIMERAWL + 2U;
+  }
 }
 
 /**
@@ -269,7 +356,7 @@ __STATIC_INLINE void st_lld_start_alarm_n(unsigned alarm, systime_t abstime) {
  */
 __STATIC_INLINE void st_lld_stop_alarm_n(unsigned alarm) {
 
-  TIMER->INTE          &= ~(1U << alarm);
+  TIMER0->CLR.INTE       = (1U << alarm);
 }
 
 /**
@@ -283,8 +370,22 @@ __STATIC_INLINE void st_lld_stop_alarm_n(unsigned alarm) {
  * @notapi
  */
 __STATIC_INLINE void st_lld_set_alarm_n(unsigned alarm, systime_t abstime) {
+  uint32_t target = (uint32_t)abstime;
 
-  TIMER->ALARM[alarm]   = (uint32_t)abstime;
+  TIMER0->ALARM[alarm] = target;
+  /* Verify-and-retry, see st_lld_set_alarm(). */
+  while (true) {
+    uint32_t now = TIMER0->TIMERAWL;
+
+    if (!st_lld_is_deadline_missed(target, now)) {
+      break;
+    }
+    if ((TIMER0->ARMED & (1U << alarm)) == 0U) {
+      break;
+    }
+    target = now + 2U;
+    TIMER0->ALARM[alarm] = target;
+  }
 }
 
 /**
@@ -299,7 +400,7 @@ __STATIC_INLINE void st_lld_set_alarm_n(unsigned alarm, systime_t abstime) {
  */
 __STATIC_INLINE systime_t st_lld_get_alarm_n(unsigned alarm) {
 
-  return (systime_t)TIMER->ALARM[alarm];
+  return (systime_t)TIMER0->ALARM[alarm];
 }
 
 /**
@@ -314,7 +415,7 @@ __STATIC_INLINE systime_t st_lld_get_alarm_n(unsigned alarm) {
  */
 static inline bool st_lld_is_alarm_active_n(unsigned alarm) {
 
-  return (bool)((TIMER->INTE & (1U << alarm)) != 0U);
+  return (bool)((TIMER0->INTE & (1U << alarm)) != 0U);
 }
 #endif /* ST_LLD_NUM_ALARMS > 1 */
 #endif /* OSAL_ST_MODE == OSAL_ST_MODE_FREERUNNING */
