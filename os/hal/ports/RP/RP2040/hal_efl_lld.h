@@ -140,7 +140,7 @@
  */
 #if !defined(RP_EFL_XIP_SAFETY) || defined(__DOXYGEN__)
 #if defined(CH_CFG_SMP_MODE) && (CH_CFG_SMP_MODE == TRUE)
-#error "SMP EFL requires RP_EFL_XIP_SAFETY in mcuconf.h: select RP_EFL_XIP_SAFETY_LOCKOUT or RP_EFL_XIP_SAFETY_NONE with application hooks"
+#error "SMP EFL requires RP_EFL_XIP_SAFETY in mcuconf.h: select RP_EFL_XIP_SAFETY_NONE with application hooks"
 #else
 #define RP_EFL_XIP_SAFETY                   RP_EFL_XIP_SAFETY_NONE
 #endif
@@ -149,6 +149,12 @@
 #if (RP_EFL_XIP_SAFETY != RP_EFL_XIP_SAFETY_NONE) &&                        \
     (RP_EFL_XIP_SAFETY != RP_EFL_XIP_SAFETY_LOCKOUT)
 #error "invalid RP_EFL_XIP_SAFETY value"
+#endif
+
+/* The built-in lockout calls the SMP port's flash lockout services, which
+   trunk's SMP ports provide and the ports in this tree do not.*/
+#if RP_EFL_XIP_SAFETY == RP_EFL_XIP_SAFETY_LOCKOUT
+#error "RP_EFL_XIP_SAFETY_LOCKOUT needs trunk's SMP port, use NONE with application hooks"
 #endif
 
 /**
