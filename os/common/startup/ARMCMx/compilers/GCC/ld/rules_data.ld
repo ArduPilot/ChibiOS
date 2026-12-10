@@ -24,8 +24,11 @@ SECTIONS
         __data_base__ = .;
         *(.data)
         *(.data.*)
+        . = ALIGN(4);
+        PROVIDE(__ramfunc_start__ = .);
         *(.ramtext)
         . = ALIGN(4);
+        PROVIDE(__ramfunc_end__ = .);
         PROVIDE(_edata = .);
         __data_end__ = .;
     } > DATA_RAM AT > DATA_RAM_LMA

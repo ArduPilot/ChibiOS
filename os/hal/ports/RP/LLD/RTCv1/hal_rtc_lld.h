@@ -69,6 +69,12 @@
 /* Derived constants and error checks.                                       */
 /*===========================================================================*/
 
+/* IRQ priority checks. The alarm handler interacts with the kernel,
+   therefore a kernel-compatible priority is required.*/
+#if !OSAL_IRQ_IS_VALID_PRIORITY(RP_IRQ_RTC_PRIORITY)
+#error "Invalid IRQ priority assigned to RTC"
+#endif
+
 /**
  * @name    Date/time alarm setting values
  * @{

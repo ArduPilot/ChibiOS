@@ -36,6 +36,11 @@
  */
 #define SPI_SUPPORTS_CIRCULAR               FALSE
 
+/**
+ * @brief   This SPI LLD supports enhanced start API.
+ */
+#define SPI_LLD_ENHANCED_API
+
 /*===========================================================================*/
 /* Driver pre-compile time settings.                                         */
 /*===========================================================================*/
@@ -79,11 +84,11 @@
 #endif
 
 #if !defined(RP_SPI_SPI1_RX_DMA_CHANNEL)
-#error "RP_SPI_SPI0_RX_DMA_CHANNEL not defined in mcuconf.h"
+#error "RP_SPI_SPI1_RX_DMA_CHANNEL not defined in mcuconf.h"
 #endif
 
 #if !defined(RP_SPI_SPI1_TX_DMA_CHANNEL)
-#error "RP_SPI_SPI0_TX_DMA_CHANNEL not defined in mcuconf.h"
+#error "RP_SPI_SPI1_TX_DMA_CHANNEL not defined in mcuconf.h"
 #endif
 
 #if !defined(RP_SPI_SPI0_DMA_PRIORITY)
@@ -92,6 +97,13 @@
 
 #if !defined(RP_SPI_SPI1_DMA_PRIORITY)
 #error "RP_SPI_SPI1_DMA_PRIORITY not defined in mcuconf.h"
+#endif
+
+/* The driver does not implement a low-level slave-select method; without
+   this check the mode would compile into silent no-ops and a caller could
+   believe chip select was asserted while no pin changed.*/
+#if SPI_SELECT_MODE == SPI_SELECT_MODE_LLD
+#error "SPI_SELECT_MODE_LLD is not implemented by the RP SPI driver, use SPI_SELECT_MODE_LINE, SPI_SELECT_MODE_PORT, SPI_SELECT_MODE_PAD or SPI_SELECT_MODE_NONE"
 #endif
 
 /* Device selection checks.*/
@@ -128,6 +140,23 @@
 #error "Invalid DMA priority assigned to SPI1"
 #endif
 
+/* Explicitly assigned RX and TX DMA channels must differ, the check is
+   skipped when RP_DMA_CHANNEL_ID_ANY is used because equal sentinel
+   values are legitimate.*/
+#if RP_SPI_USE_SPI0 &&                                                      \
+    (RP_SPI_SPI0_RX_DMA_CHANNEL != RP_DMA_CHANNEL_ID_ANY) &&                \
+    (RP_SPI_SPI0_TX_DMA_CHANNEL != RP_DMA_CHANNEL_ID_ANY) &&                \
+    (RP_SPI_SPI0_RX_DMA_CHANNEL == RP_SPI_SPI0_TX_DMA_CHANNEL)
+#error "SPI0 RX and TX assigned to the same DMA channel"
+#endif
+
+#if RP_SPI_USE_SPI1 &&                                                      \
+    (RP_SPI_SPI1_RX_DMA_CHANNEL != RP_DMA_CHANNEL_ID_ANY) &&                \
+    (RP_SPI_SPI1_TX_DMA_CHANNEL != RP_DMA_CHANNEL_ID_ANY) &&                \
+    (RP_SPI_SPI1_RX_DMA_CHANNEL == RP_SPI_SPI1_TX_DMA_CHANNEL)
+#error "SPI1 RX and TX assigned to the same DMA channel"
+#endif
+
 /* Forcing inclusion of the DMA support driver.*/
 #if !defined(RP_DMA_REQUIRED)
 #define RP_DMA_REQUIRED
@@ -154,7 +183,11 @@
   /* RX DMA mode bit mask.*/                                                \
   uint32_t                  rxdmamode;                                      \
   /* TX DMA mode bit mask.*/                                                \
-  uint32_t                  txdmamode;
+  uint32_t                  txdmamode;                                      \
+  /* Aborted transfers that had an SSP receive overrun.*/                    \
+  uint32_t                  rxoverruns;                                     \
+  /* Transfers torn down by spi_lld_abort().*/                              \
+  uint32_t                  aborts;
 
 /**
  * @brief   Low level fields of the SPI configuration structure.
@@ -181,20 +214,17 @@ extern SPIDriver SPID1;
 extern "C" {
 #endif
   void spi_lld_init(void);
-  void spi_lld_start(SPIDriver *spip);
+  msg_t spi_lld_start(SPIDriver *spip);
   void spi_lld_stop(SPIDriver *spip);
-#if (SPI_SELECT_MODE == SPI_SELECT_MODE_LLD) || defined(__DOXYGEN__)
-  void spi_lld_select(SPIDriver *spip);
-  void spi_lld_unselect(SPIDriver *spip);
-#endif
   void spi_lld_ignore(SPIDriver *spip, size_t n);
   void spi_lld_exchange(SPIDriver *spip, size_t n,
                         const void *txbuf, void *rxbuf);
   void spi_lld_send(SPIDriver *spip, size_t n, const void *txbuf);
   void spi_lld_receive(SPIDriver *spip, size_t n, void *rxbuf);
-#if (SPI_SUPPORTS_CIRCULAR == TRUE) || defined(__DOXYGEN__)
+  /* Not gated on SPI_SUPPORTS_CIRCULAR. Upstream only needs an abort to stop
+     a circular transfer, but a transfer that timed out has to be torn down on
+     any port, and this one declares circular support FALSE.*/
   void spi_lld_abort(SPIDriver *spip);
-#endif
   uint16_t spi_lld_polled_exchange(SPIDriver *spip, uint16_t frame);
 #ifdef __cplusplus
 }

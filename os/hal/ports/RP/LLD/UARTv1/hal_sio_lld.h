@@ -109,10 +109,44 @@
 
 /**
  * @brief   Low level fields of the SIO driver structure.
+ * @note    The PL011 has no transmission-complete interrupt, the end of
+ *          transmission is only observable by polling UARTFR.BUSY.  On
+ *          the RT kernel a virtual timer is used to poll for TX-end and
+ *          wake up threads suspended in @p sioSynchronizeTXEnd().
+ *          Without the RT kernel only the opportunistic detection
+ *          performed in the interrupt handler is available, and that
+ *          only runs when a TX interrupt fires on a FIFO level
+ *          crossing: a write too small to cross the threshold produces
+ *          no interrupt and @p sioSynchronizeTXEnd() can then block
+ *          indefinitely.  Reliable TX-end synchronization therefore
+ *          requires the RT kernel.
  */
+#if (defined(__CHIBIOS_RT__) && (SIO_USE_SYNCHRONIZATION == TRUE)) ||       \
+    defined(__DOXYGEN__)
 #define sio_lld_driver_fields                                               \
   /* Pointer to the USARTx registers block.*/                               \
-  UART_TypeDef             *uart;
+  UART_TypeDef             *uart;                                           \
+  /* TX-end polling virtual timer.*/                                        \
+  virtual_timer_t           txend_vt;                                       \
+  /* TX-end polling interval.*/                                             \
+  sysinterval_t             txend_step;                                     \
+  /* RX idle state latched by the interrupt handler.*/                      \
+  bool                      rxidle;                                         \
+  /* RX idle event latched by the interrupt handler.*/                      \
+  bool                      rxidle_pending;                                 \
+  /* RX FIFO emptied since the RX idle state was latched.*/                 \
+  bool                      rxidle_drained;
+#else
+#define sio_lld_driver_fields                                               \
+  /* Pointer to the USARTx registers block.*/                               \
+  UART_TypeDef             *uart;                                           \
+  /* RX idle state latched by the interrupt handler.*/                      \
+  bool                      rxidle;                                         \
+  /* RX idle event latched by the interrupt handler.*/                      \
+  bool                      rxidle_pending;                                 \
+  /* RX FIFO emptied since the RX idle state was latched.*/                 \
+  bool                      rxidle_drained;
+#endif
 
 /**
  * @brief   Low level fields of the SIO configuration structure.
@@ -141,7 +175,21 @@
 
 /**
  * @brief   Determines the activity state of the receiver.
- *(bool)(((siop)->uart->UARTFR & UART_UARTFR_RXFE) != 0U)
+ * @note    The PL011 has no line idle detector, its receive timeout is
+ *          used instead: it fires when the RX FIFO is not empty and no
+ *          data has been received for 32 bit periods.  The raw timeout
+ *          status (UARTRIS.RTRIS) is only asserted while the timeout
+ *          interrupt is unmasked and the handler has to mask it, so the
+ *          condition is latched by the driver.  The latched state survives
+ *          the RX FIFO being emptied, a callback draining the FIFO cannot
+ *          hide it from a woken @p sioSynchronizeRXIdle() waiter.  It is
+ *          cleared by new reception: RX data or error interrupts, or
+ *          frames found in the RX FIFO after it was emptied.  The timeout
+ *          only fires while received data is in the RX FIFO, a burst
+ *          entirely read before its timeout elapses is not reported as
+ *          idle.  The @p SIO_EV_RXIDLE event is latched separately and
+ *          survives FIFO reads until the events are fetched and cleared.
+ *
  * @param[in] siop      pointer to the @p SIODriver object
  * @return              The RX activity state.
  * @retval false        if RX is in active state.
@@ -150,12 +198,16 @@
  * @notapi
  */
 #define sio_lld_is_rx_idle(siop)                                            \
-  (bool)(((siop)->uart->UARTRIS & UART_UARTRIS_RTRIS) != 0U)
+  ((bool)((siop)->rxidle &&                                                 \
+          (!(siop)->rxidle_drained || sio_lld_is_rx_empty(siop))))
 
 /**
  * @brief   Determines if RX has pending error events to be read and cleared.
  * @note    Only error and protocol errors are handled, data events are not
  *          considered.
+ * @note    The raw status register is used because the ISR masks handled
+ *          error sources in UARTIMSC while the condition is still pending,
+ *          reading the masked status would hide those errors.
  *
  * @param[in] siop      pointer to the @p SIODriver object
  * @return              The RX error events.
@@ -165,7 +217,7 @@
  * @notapi
  */
 #define sio_lld_has_rx_errors(siop)                                         \
-  (bool)(((siop)->uart->UARTMIS & SIO_LLD_ISR_RX_ERRORS) != 0U)
+  (bool)(((siop)->uart->UARTRIS & SIO_LLD_ISR_RX_ERRORS) != 0U)
 
 /**
  * @brief   Determines the state of the TX FIFO.

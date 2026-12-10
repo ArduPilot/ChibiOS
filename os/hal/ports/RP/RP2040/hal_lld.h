@@ -29,9 +29,7 @@
  * Registry definitions.
  */
 #include "rp_registry.h"
-
-/* From Pico-SDK */
-#include "hardware/clocks.h"
+#include "rp_clocks.h"
 
 /*===========================================================================*/
 /* Driver constants.                                                         */
@@ -57,9 +55,12 @@
 /** @} */
 
 /**
- * @brief   Dynamic clock supported.
+ * @name    GPIO IOCTRL register field positions
+ * @{
  */
-#define HAL_LLD_USE_CLOCK_MANAGEMENT
+#define RP_GPIO_IOCTRL_OEOVER_Pos           12
+#define RP_GPIO_IOCTRL_OUTOVER_Pos          8
+/** @} */
 
 /*===========================================================================*/
 /* Driver pre-compile time settings.                                         */
@@ -103,6 +104,7 @@
 #if !defined(RP_CORE1_STACK_END) || defined(__DOXYGEN__)
 #define RP_CORE1_STACK_END                  __c1_main_stack_end__
 #endif
+/** @} */
 
 /*===========================================================================*/
 /* Derived constants and error checks.                                       */
@@ -122,38 +124,138 @@
 #error "RP_XOSCCLK not defined in board.h"
 #endif
 
+#if (RP_XOSCCLK < 1000000) || (RP_XOSCCLK > 15000000)
+#error "RP_XOSCCLK out of valid range (1-15 MHz)"
+#endif
+
+/*
+ * The watchdog tick generator divides the crystal down to the 1 MHz
+ * time base advertised to the OS and the timer; a non-integer-MHz
+ * crystal would silently produce a wrong tick frequency.
+ */
+#if (RP_XOSCCLK % 1000000) != 0
+#error "RP_XOSCCLK must be an integer number of MHz for the 1 MHz tick generator"
+#endif
+
+/*
+ * PLL_SYS configuration checks. The checks form a single chain so that
+ * a derived check dividing by a parameter is never evaluated while that
+ * parameter is out of range: a stray "division by zero in #if"
+ * diagnostic would bury the intended message.
+ */
+#if (RP_PLL_SYS_REFDIV < 1) || (RP_PLL_SYS_REFDIV > 63)
+#error "RP_PLL_SYS_REFDIV out of valid range (1-63)"
+#elif (RP_PLL_SYS_VCO_FREQ < RP_PLL_VCO_MIN_FREQ) ||                        \
+      (RP_PLL_SYS_VCO_FREQ > RP_PLL_VCO_MAX_FREQ)
+#error "RP_PLL_SYS_VCO_FREQ out of valid range (750-1600 MHz)"
+#elif (RP_PLL_SYS_POSTDIV1 < 1) || (RP_PLL_SYS_POSTDIV1 > 7)
+#error "RP_PLL_SYS_POSTDIV1 out of valid range (1-7)"
+#elif (RP_PLL_SYS_POSTDIV2 < 1) || (RP_PLL_SYS_POSTDIV2 > 7)
+#error "RP_PLL_SYS_POSTDIV2 out of valid range (1-7)"
+#elif RP_PLL_SYS_POSTDIV1 < RP_PLL_SYS_POSTDIV2
+#error "RP_PLL_SYS_POSTDIV1 must be >= RP_PLL_SYS_POSTDIV2"
+#elif (RP_XOSCCLK % RP_PLL_SYS_REFDIV) != 0
+#error "RP_XOSCCLK is not divisible by RP_PLL_SYS_REFDIV"
+#elif (RP_XOSCCLK / RP_PLL_SYS_REFDIV) < 5000000
+#error "PLL_SYS reference frequency below 5 MHz minimum"
+#elif (RP_PLL_SYS_VCO_FREQ % (RP_XOSCCLK / RP_PLL_SYS_REFDIV)) != 0
+#error "RP_PLL_SYS_VCO_FREQ is not an integer multiple of the PLL_SYS reference frequency"
+#elif ((RP_PLL_SYS_VCO_FREQ / (RP_XOSCCLK / RP_PLL_SYS_REFDIV)) < 16) ||    \
+      ((RP_PLL_SYS_VCO_FREQ / (RP_XOSCCLK / RP_PLL_SYS_REFDIV)) > 320)
+#error "PLL_SYS FBDIV out of valid range (16-320)"
+#elif (RP_PLL_SYS_VCO_FREQ % (RP_PLL_SYS_POSTDIV1 * RP_PLL_SYS_POSTDIV2)) != 0
+#error "RP_PLL_SYS_VCO_FREQ is not divisible by RP_PLL_SYS_POSTDIV1 * RP_PLL_SYS_POSTDIV2"
+#endif
+
+/*
+ * PLL_USB configuration checks, chained for the same reason as the
+ * PLL_SYS checks above.
+ */
+#if (RP_PLL_USB_REFDIV < 1) || (RP_PLL_USB_REFDIV > 63)
+#error "RP_PLL_USB_REFDIV out of valid range (1-63)"
+#elif (RP_PLL_USB_VCO_FREQ < RP_PLL_VCO_MIN_FREQ) ||                        \
+      (RP_PLL_USB_VCO_FREQ > RP_PLL_VCO_MAX_FREQ)
+#error "RP_PLL_USB_VCO_FREQ out of valid range (750-1600 MHz)"
+#elif (RP_PLL_USB_POSTDIV1 < 1) || (RP_PLL_USB_POSTDIV1 > 7)
+#error "RP_PLL_USB_POSTDIV1 out of valid range (1-7)"
+#elif (RP_PLL_USB_POSTDIV2 < 1) || (RP_PLL_USB_POSTDIV2 > 7)
+#error "RP_PLL_USB_POSTDIV2 out of valid range (1-7)"
+#elif RP_PLL_USB_POSTDIV1 < RP_PLL_USB_POSTDIV2
+#error "RP_PLL_USB_POSTDIV1 must be >= RP_PLL_USB_POSTDIV2"
+#elif (RP_XOSCCLK % RP_PLL_USB_REFDIV) != 0
+#error "RP_XOSCCLK is not divisible by RP_PLL_USB_REFDIV"
+#elif (RP_XOSCCLK / RP_PLL_USB_REFDIV) < 5000000
+#error "PLL_USB reference frequency below 5 MHz minimum"
+#elif (RP_PLL_USB_VCO_FREQ % (RP_XOSCCLK / RP_PLL_USB_REFDIV)) != 0
+#error "RP_PLL_USB_VCO_FREQ is not an integer multiple of the PLL_USB reference frequency"
+#elif ((RP_PLL_USB_VCO_FREQ / (RP_XOSCCLK / RP_PLL_USB_REFDIV)) < 16) ||    \
+      ((RP_PLL_USB_VCO_FREQ / (RP_XOSCCLK / RP_PLL_USB_REFDIV)) > 320)
+#error "PLL_USB FBDIV out of valid range (16-320)"
+#elif (RP_PLL_USB_VCO_FREQ % (RP_PLL_USB_POSTDIV1 * RP_PLL_USB_POSTDIV2)) != 0
+#error "RP_PLL_USB_VCO_FREQ is not divisible by RP_PLL_USB_POSTDIV1 * RP_PLL_USB_POSTDIV2"
+#endif
+
+#if RP_PLL_USB_CLK != 48000000
+#error "RP_PLL_USB_CLK must be 48 MHz for USB to work"
+#endif
+
+/*
+ * RP2040-E16 erratum check: reliable USB operation requires
+ * clk_sys >= 1.1 * clk_usb.
+ */
+#if ((RP_CLK_SYS_FREQ) * 10U) < ((RP_CLK_USB_FREQ) * 11U)
+#error "RP2040-E16: clk_sys must be at least 1.1 * clk_usb for reliable USB operation"
+#endif
+
 /**
  * @name    Various clock points.
  * @{
  */
-#define RP_GPOUT0_CLK           hal_lld_get_clock_point(clk_gpout0)
-#define RP_GPOUT1_CLK           hal_lld_get_clock_point(clk_gpout1)
-#define RP_GPOUT2_CLK           hal_lld_get_clock_point(clk_gpout2)
-#define RP_GPOUT3_CLK           hal_lld_get_clock_point(clk_gpout3)
-#define RP_REF_CLK              hal_lld_get_clock_point(clk_ref)
-#define RP_CORE_CLK             hal_lld_get_clock_point(clk_sys)
-#define RP_PERI_CLK             hal_lld_get_clock_point(clk_peri)
-#define RP_USB_CLK              hal_lld_get_clock_point(clk_usb)
-#define RP_ADC_CLK              hal_lld_get_clock_point(clk_adc)
-#define RP_RTC_CLK              hal_lld_get_clock_point(clk_rtc)
+#define RP_GPOUT0_CLK           hal_lld_get_clock_point(RP_CLK_GPOUT0)
+#define RP_GPOUT1_CLK           hal_lld_get_clock_point(RP_CLK_GPOUT1)
+#define RP_GPOUT2_CLK           hal_lld_get_clock_point(RP_CLK_GPOUT2)
+#define RP_GPOUT3_CLK           hal_lld_get_clock_point(RP_CLK_GPOUT3)
+#define RP_REF_CLK              hal_lld_get_clock_point(RP_CLK_REF)
+#define RP_CORE_CLK             hal_lld_get_clock_point(RP_CLK_SYS)
+#define RP_PERI_CLK             hal_lld_get_clock_point(RP_CLK_PERI)
+#define RP_USB_CLK              hal_lld_get_clock_point(RP_CLK_USB)
+#define RP_ADC_CLK              hal_lld_get_clock_point(RP_CLK_ADC)
+#define RP_RTC_CLK              hal_lld_get_clock_point(RP_CLK_RTC)
 /** @} */
 
 /*===========================================================================*/
 /* Driver data structures and types.                                         */
 /*===========================================================================*/
 
-#if defined(HAL_LLD_USE_CLOCK_MANAGEMENT) || defined(__DOXYGEN__)
-/**
- * @brief   Type of a clock configuration structure.
- */
-typedef struct {
-  uint32_t          dummy;
-} halclkcfg_t;
-#endif /* defined(HAL_LLD_USE_CLOCK_MANAGEMENT) */
-
 /*===========================================================================*/
 /* Driver macros.                                                            */
 /*===========================================================================*/
+
+/**
+ * @name    Safety module counter support
+ * @note    Uses TIMER0 peripheral which counts at 1 us resolution.
+ *          During early clock init, accuracy depends on ROSC variance.
+ *          After clock init completes, timing is precise.
+ * @{
+ */
+
+/**
+ * @brief   Counter type for safety timeouts.
+ */
+typedef uint32_t halcnt_t;
+
+/**
+ * @brief   Returns the counter frequency in Hz.
+ * @note    Always returns 1 MHz (1 us ticks).
+ */
+#define HAL_LLD_GET_CNT_FREQUENCY()     1000000U
+
+/**
+ * @brief   Returns the current counter value.
+ */
+#define HAL_LLD_GET_CNT_VALUE()         ((halcnt_t)TIMER0->TIMERAWL)
+
+/** @} */
 
 /*===========================================================================*/
 /* External declarations.                                                    */
@@ -165,6 +267,8 @@ typedef struct {
 #include "rp_isr.h"
 #include "rp_fifo.h"
 #include "rp_dma.h"
+#include "rp_pio.h"
+#include "rp_bootrom.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -178,35 +282,17 @@ extern "C" {
 /* Driver inline functions.                                                  */
 /*===========================================================================*/
 
-__STATIC_INLINE void hal_lld_peripheral_reset(uint32_t mask) {
+__STATIC_INLINE void rp_peripheral_reset(uint32_t mask) {
 
-  RESETS->RESET |=  mask;
+  RESETS->SET.RESET = mask;
 }
 
-__STATIC_INLINE void hal_lld_peripheral_unreset(uint32_t mask) {
+__STATIC_INLINE void rp_peripheral_unreset(uint32_t mask) {
 
-  RESETS->RESET &= ~mask;
-  while ((RESETS->RESET_DONE & mask) == 0U) {
-    /* Waiting for reset.*/
+  RESETS->CLR.RESET = mask;
+  while ((RESETS->RESET_DONE & mask) != mask) {
+    /* Waiting for peripheral to come out of reset */
   }
-}
-
-#if defined(HAL_LLD_USE_CLOCK_MANAGEMENT) || defined(__DOXYGEN__)
-/**
- * @brief   Switches to a different clock configuration
- *
- * @param[in] ccp       pointer to clock a @p halclkcfg_t structure
- * @return              The clock switch result.
- * @retval false        if the clock switch succeeded
- * @retval true         if the clock switch failed
- *
- * @notapi
- */
-__STATIC_INLINE bool hal_lld_clock_switch_mode(const halclkcfg_t *ccp) {
-
-  (void)ccp;
-
-  return false;
 }
 
 /**
@@ -220,11 +306,10 @@ __STATIC_INLINE bool hal_lld_clock_switch_mode(const halclkcfg_t *ccp) {
  */
 __STATIC_INLINE halfreq_t hal_lld_get_clock_point(halclkpt_t clkpt) {
 
-  osalDbgAssert(clkpt < CLK_COUNT, "invalid clock point");
+  osalDbgAssert(clkpt < RP_CLK_COUNT, "invalid clock point");
 
-  return clock_get_hz(clkpt);
+  return rp_clock_get_hz(clkpt);
 }
-#endif /* defined(HAL_LLD_USE_CLOCK_MANAGEMENT) */
 
 #endif /* HAL_LLD_H */
 
