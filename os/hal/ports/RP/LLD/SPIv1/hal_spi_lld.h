@@ -36,6 +36,11 @@
  */
 #define SPI_SUPPORTS_CIRCULAR               FALSE
 
+/**
+ * @brief   This SPI LLD supports enhanced start API.
+ */
+#define SPI_LLD_ENHANCED_API
+
 /*===========================================================================*/
 /* Driver pre-compile time settings.                                         */
 /*===========================================================================*/
@@ -205,7 +210,7 @@ extern SPIDriver SPID1;
 extern "C" {
 #endif
   void spi_lld_init(void);
-  void spi_lld_start(SPIDriver *spip);
+  msg_t spi_lld_start(SPIDriver *spip);
   void spi_lld_stop(SPIDriver *spip);
   void spi_lld_ignore(SPIDriver *spip, size_t n);
   void spi_lld_exchange(SPIDriver *spip, size_t n,
