@@ -79,11 +79,11 @@
 #endif
 
 #if !defined(RP_SPI_SPI1_RX_DMA_CHANNEL)
-#error "RP_SPI_SPI0_RX_DMA_CHANNEL not defined in mcuconf.h"
+#error "RP_SPI_SPI1_RX_DMA_CHANNEL not defined in mcuconf.h"
 #endif
 
 #if !defined(RP_SPI_SPI1_TX_DMA_CHANNEL)
-#error "RP_SPI_SPI0_TX_DMA_CHANNEL not defined in mcuconf.h"
+#error "RP_SPI_SPI1_TX_DMA_CHANNEL not defined in mcuconf.h"
 #endif
 
 #if !defined(RP_SPI_SPI0_DMA_PRIORITY)
@@ -92,6 +92,13 @@
 
 #if !defined(RP_SPI_SPI1_DMA_PRIORITY)
 #error "RP_SPI_SPI1_DMA_PRIORITY not defined in mcuconf.h"
+#endif
+
+/* The driver does not implement a low-level slave-select method; without
+   this check the mode would compile into silent no-ops and a caller could
+   believe chip select was asserted while no pin changed.*/
+#if SPI_SELECT_MODE == SPI_SELECT_MODE_LLD
+#error "SPI_SELECT_MODE_LLD is not implemented by the RP SPI driver, use SPI_SELECT_MODE_LINE, SPI_SELECT_MODE_PORT, SPI_SELECT_MODE_PAD or SPI_SELECT_MODE_NONE"
 #endif
 
 /* Device selection checks.*/
@@ -126,6 +133,23 @@
 #if RP_SPI_USE_SPI1 &&                                                      \
     !RP_DMA_IS_VALID_PRIORITY(RP_SPI_SPI1_DMA_PRIORITY)
 #error "Invalid DMA priority assigned to SPI1"
+#endif
+
+/* Explicitly assigned RX and TX DMA channels must differ, the check is
+   skipped when RP_DMA_CHANNEL_ID_ANY is used because equal sentinel
+   values are legitimate.*/
+#if RP_SPI_USE_SPI0 &&                                                      \
+    (RP_SPI_SPI0_RX_DMA_CHANNEL != RP_DMA_CHANNEL_ID_ANY) &&                \
+    (RP_SPI_SPI0_TX_DMA_CHANNEL != RP_DMA_CHANNEL_ID_ANY) &&                \
+    (RP_SPI_SPI0_RX_DMA_CHANNEL == RP_SPI_SPI0_TX_DMA_CHANNEL)
+#error "SPI0 RX and TX assigned to the same DMA channel"
+#endif
+
+#if RP_SPI_USE_SPI1 &&                                                      \
+    (RP_SPI_SPI1_RX_DMA_CHANNEL != RP_DMA_CHANNEL_ID_ANY) &&                \
+    (RP_SPI_SPI1_TX_DMA_CHANNEL != RP_DMA_CHANNEL_ID_ANY) &&                \
+    (RP_SPI_SPI1_RX_DMA_CHANNEL == RP_SPI_SPI1_TX_DMA_CHANNEL)
+#error "SPI1 RX and TX assigned to the same DMA channel"
 #endif
 
 /* Forcing inclusion of the DMA support driver.*/
@@ -183,10 +207,6 @@ extern "C" {
   void spi_lld_init(void);
   void spi_lld_start(SPIDriver *spip);
   void spi_lld_stop(SPIDriver *spip);
-#if (SPI_SELECT_MODE == SPI_SELECT_MODE_LLD) || defined(__DOXYGEN__)
-  void spi_lld_select(SPIDriver *spip);
-  void spi_lld_unselect(SPIDriver *spip);
-#endif
   void spi_lld_ignore(SPIDriver *spip, size_t n);
   void spi_lld_exchange(SPIDriver *spip, size_t n,
                         const void *txbuf, void *rxbuf);

@@ -62,7 +62,7 @@ typedef struct {
    * @brief   Configuration of the WATCHDOG LOAD register.
    * @details See the RP2040 data sheet for details.
    */
-  uint32_t    				rlr;
+  uint32_t                  rlr;
 } WDGConfig;
 
 /**
@@ -84,6 +84,24 @@ struct WDGDriver {
   WATCHDOG_TypeDef          *wdg;
   /**
    * @brief   Pointer to the WATCHDOG scratch storage.
+   * @note    The storage is the eight 32 bits @p SCRATCH registers. It can
+   *          be read through this pointer but it must not be written
+   *          through it: the registers ignore the size of a write, a
+   *          byte written this way is copied into all four bytes of
+   *          the register.
+   *          The registers have to be written as words, for example
+   *          through @p wdg->SCRATCH[n].
+   * @note    @p SCRATCH[4] to @p SCRATCH[7] are examined by the boot ROM
+   *          after a watchdog reset. The boot ROM reboot services use two
+   *          more: on RP2040 @p rpRomResetUsbBoot() stores its parameters
+   *          in @p SCRATCH[0] and @p SCRATCH[1] and reads them back after
+   *          the reset, on RP2350 @p rpRomReboot(), also used by
+   *          @p rpRomResetUsbBoot(), passes its parameters in
+   *          @p SCRATCH[2] and @p SCRATCH[3]. Data that must survive these
+   *          services belongs in the other pair, @p SCRATCH[2] and
+   *          @p SCRATCH[3] on RP2040, @p SCRATCH[0] and @p SCRATCH[1] on
+   *          RP2350. Where the services are not used all four registers
+   *          are available.
    */
 #if WDG_HAS_STORAGE
   uint8_t                   *scratch;
