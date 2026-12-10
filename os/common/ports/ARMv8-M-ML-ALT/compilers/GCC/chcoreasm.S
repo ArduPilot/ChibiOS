@@ -125,13 +125,22 @@
 #endif
                 .endm
 
-                /* Store float context through R1.*/
+                /* Store float context through R1.
+                   The switched MPU regions follow the float area, and
+                   PORT_LOAD_MPU_CONTEXT reads them at MPU_OFFSET, so R1
+                   steps over the area even when it is not stored.*/
                 .macro  PORT_STORE_FLOAT_CONTEXT
 #if CORTEX_USE_FPU
 #if PORT_USE_FPU_FAST_SWITCHING > 2
                 tst     lr, #16
+#if PORT_SWITCHED_REGIONS_NUMBER > 0
+                ite     eq
+                vstmiaeq r1!, {s16-s31}
+                addne   r1, r1, #64
+#else
                 it      eq
                 vstmiaeq r1!, {s16-s31}
+#endif
 #else
                 vstmia  r1!, {s16-s31}
 #endif
