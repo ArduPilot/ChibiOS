@@ -177,13 +177,46 @@ void spi_lld_init(void) {
 }
 
 /**
- * @brief   Configures and activates the SPI peripheral.
+ * @brief   Checks both DMA channels were allocated, releasing either if not.
+ * @note    A channel allocated by another driver while this one was stopped
+ *          fails the allocation at run time. The peripheral is then left in
+ *          reset with both channels NULL, so the caller can see that it did
+ *          not start and retry, rather than the system halting.
  *
  * @param[in] spip      pointer to the @p SPIDriver object
+ * @return              true if both channels were allocated.
  *
  * @notapi
  */
-void spi_lld_start(SPIDriver *spip) {
+static bool spi_lld_dma_allocated(SPIDriver *spip) {
+
+  if ((spip->dmarx != NULL) && (spip->dmatx != NULL)) {
+    return true;
+  }
+  if (spip->dmarx != NULL) {
+    dmaChannelFreeI(spip->dmarx);
+    spip->dmarx = NULL;
+  }
+  if (spip->dmatx != NULL) {
+    dmaChannelFreeI(spip->dmatx);
+    spip->dmatx = NULL;
+  }
+  return false;
+}
+
+/**
+ * @brief   Configures and activates the SPI peripheral.
+ *
+ * @param[in] spip      pointer to the @p SPIDriver object
+ * @return              The operation status.
+ * @retval HAL_RET_SUCCESS      if the peripheral started.
+ * @retval HAL_RET_NO_RESOURCE  if a DMA channel could not be allocated, the
+ *                              peripheral is left in reset and the channels
+ *                              @p NULL.
+ *
+ * @notapi
+ */
+msg_t spi_lld_start(SPIDriver *spip) {
   uint32_t dss;
 
   if (spip->state == SPI_STOP) {
@@ -196,27 +229,12 @@ void spi_lld_start(SPIDriver *spip) {
                                      RP_IRQ_SPI0_PRIORITY,
                                      (rp_dmaisr_t)spi_lld_serve_rx_interrupt,
                                      (void *)spip);
-      if (spip->dmarx == NULL) {
-        /* A fixed-channel allocation failure is a static configuration
-           conflict, continuing would dereference NULL later.*/
-        osalDbgAssert(false, "no RX DMA channel");
-        /* Formally an API-class function, every in-tree OSAL implements it
-           as an any-state halt (RT/NIL delegate to chSysHalt), which is
-           what this deterministic configuration failure requires.*/
-        osalSysHalt("SPI DMA alloc");
-      }
       spip->dmatx = dmaChannelAllocI(RP_SPI_SPI0_TX_DMA_CHANNEL,
                                      RP_IRQ_SPI0_PRIORITY,
                                      (rp_dmaisr_t)spi_lld_serve_tx_interrupt,
                                      (void *)spip);
-      if (spip->dmatx == NULL) {
-        dmaChannelFreeI(spip->dmarx);
-        spip->dmarx = NULL;
-        osalDbgAssert(false, "no TX DMA channel");
-        /* Formally an API-class function, every in-tree OSAL implements it
-           as an any-state halt (RT/NIL delegate to chSysHalt), which is
-           what this deterministic configuration failure requires.*/
-        osalSysHalt("SPI DMA alloc");
+      if (!spi_lld_dma_allocated(spip)) {
+        return HAL_RET_NO_RESOURCE;
       }
       dmaChannelEnableInterruptX(spip->dmarx);
       dmaChannelEnableInterruptX(spip->dmatx);
@@ -229,27 +247,12 @@ void spi_lld_start(SPIDriver *spip) {
                                      RP_IRQ_SPI1_PRIORITY,
                                      (rp_dmaisr_t)spi_lld_serve_rx_interrupt,
                                      (void *)spip);
-      if (spip->dmarx == NULL) {
-        /* A fixed-channel allocation failure is a static configuration
-           conflict, continuing would dereference NULL later.*/
-        osalDbgAssert(false, "no RX DMA channel");
-        /* Formally an API-class function, every in-tree OSAL implements it
-           as an any-state halt (RT/NIL delegate to chSysHalt), which is
-           what this deterministic configuration failure requires.*/
-        osalSysHalt("SPI DMA alloc");
-      }
       spip->dmatx = dmaChannelAllocI(RP_SPI_SPI1_TX_DMA_CHANNEL,
                                      RP_IRQ_SPI1_PRIORITY,
                                      (rp_dmaisr_t)spi_lld_serve_tx_interrupt,
                                      (void *)spip);
-      if (spip->dmatx == NULL) {
-        dmaChannelFreeI(spip->dmarx);
-        spip->dmarx = NULL;
-        osalDbgAssert(false, "no TX DMA channel");
-        /* Formally an API-class function, every in-tree OSAL implements it
-           as an any-state halt (RT/NIL delegate to chSysHalt), which is
-           what this deterministic configuration failure requires.*/
-        osalSysHalt("SPI DMA alloc");
+      if (!spi_lld_dma_allocated(spip)) {
+        return HAL_RET_NO_RESOURCE;
       }
       dmaChannelEnableInterruptX(spip->dmarx);
       dmaChannelEnableInterruptX(spip->dmatx);
@@ -288,6 +291,8 @@ void spi_lld_start(SPIDriver *spip) {
   spip->spi->SSPCPSR  = spip->config->SSPCPSR;
   spip->spi->SSPDMACR = SPI_SSPDMACR_RXDMAE | SPI_SSPDMACR_TXDMAE;
   spip->spi->SSPCR1   = SPI_SSPCR1_SSE;
+
+  return HAL_RET_SUCCESS;
 }
 
 /**
