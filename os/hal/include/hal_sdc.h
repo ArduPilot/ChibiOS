@@ -94,6 +94,17 @@
 #endif
 
 /**
+ * @brief   Timeout for the card to return to the transfer state.
+ * @details A card stuck in the data, receive or programming state fails the
+ *          operation after this time instead of blocking forever. The SD
+ *          specification limits write busy to 500 ms. It also bounds
+ *          @p sdcErase(), raise it for large erases.
+ */
+#if !defined(SDC_TRANSFER_STATE_TIMEOUT) || defined(__DOXYGEN__)
+#define SDC_TRANSFER_STATE_TIMEOUT          1000
+#endif
+
+/**
  * @brief   OCR initialization constant for V20 cards.
  */
 #if !defined(SDC_INIT_OCR_V20) || defined(__DOXYGEN__)
