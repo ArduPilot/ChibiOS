@@ -28,8 +28,6 @@
 /* Driver local definitions.                                                 */
 /*===========================================================================*/
 
-#define HAL_US2RTC(freq, usec) (halcnt_t)((((freq) + 999999UL) / 1000000UL) * (usec))
-
 /*===========================================================================*/
 /* Driver exported variables.                                                */
 /*===========================================================================*/
@@ -41,36 +39,6 @@
 /*===========================================================================*/
 /* Driver local functions.                                                   */
 /*===========================================================================*/
-
-#if !defined(HAL_LLD_GET_CNT_VALUE)
-/* Stub type if the LLD does not implement the timeout functionality.*/
-typedef unsigned halcnt_t;
-#endif
-
-static inline uint32_t get_frequency(void) {
-
-#if defined(HAL_LLD_GET_CNT_FREQUENCY)
-  return HAL_LLD_GET_CNT_FREQUENCY();
-#else
-  return 1000000U;
-#endif
-}
-
-static inline halcnt_t get_counter(void) {
-
-#if defined(HAL_LLD_GET_CNT_VALUE)
-  return HAL_LLD_GET_CNT_VALUE();
-#else
-  return (halcnt_t)0;
-#endif
-}
-
-static inline bool is_counter_within(halcnt_t start, halcnt_t end) {
-  halcnt_t cnt = get_counter();
-
-  return (bool)(((halcnt_t)cnt - (halcnt_t)start) <
-                ((halcnt_t)end - (halcnt_t)start));
-}
 
 /*===========================================================================*/
 /* Driver exported functions.                                                */
@@ -118,8 +86,8 @@ bool halRegWaitMatch8X(volatile uint8_t *p, uint8_t mask,
   halcnt_t start, end;
 
   /* Time window for the operation to complete.*/
-  start = get_counter();
-  end = start + HAL_US2RTC(get_frequency(), tmo);
+  start = halSftGetCounterX();
+  end = start + HAL_SFT_US2CNT(halSftGetCounterFrequencyX(), tmo);
 
   /* Testing the condition continuously until it becomes true or the
      timeout expires, it is done at least once.*/
@@ -134,7 +102,7 @@ bool halRegWaitMatch8X(volatile uint8_t *p, uint8_t mask,
     if ((v & mask) == match) {
       return false;
     }
-  } while (is_counter_within(start, end));
+  } while (halSftIsCounterWithinX(start, end));
 
   return true;
 }
@@ -161,8 +129,8 @@ bool halRegWaitMatch16X(volatile uint16_t *p, uint16_t mask,
   halcnt_t start, end;
 
   /* Time window for the operation to complete.*/
-  start = get_counter();
-  end = start + HAL_US2RTC(get_frequency(), tmo);
+  start = halSftGetCounterX();
+  end = start + HAL_SFT_US2CNT(halSftGetCounterFrequencyX(), tmo);
 
   /* Testing the condition continuously until it becomes true or the
      timeout expires, it is done at least once.*/
@@ -177,7 +145,7 @@ bool halRegWaitMatch16X(volatile uint16_t *p, uint16_t mask,
     if ((v & mask) == match) {
       return false;
     }
-  } while (is_counter_within(start, end));
+  } while (halSftIsCounterWithinX(start, end));
 
   return true;
 }
@@ -204,8 +172,8 @@ bool halRegWaitMatch32X(volatile uint32_t *p, uint32_t mask,
   halcnt_t start, end;
 
   /* Time window for the operation to complete.*/
-  start = get_counter();
-  end = start + HAL_US2RTC(get_frequency(), tmo);
+  start = halSftGetCounterX();
+  end = start + HAL_SFT_US2CNT(halSftGetCounterFrequencyX(), tmo);
 
   /* Testing the condition continuously until it becomes true or the
      timeout expires, it is done at least once.*/
@@ -220,7 +188,7 @@ bool halRegWaitMatch32X(volatile uint32_t *p, uint32_t mask,
     if ((v & mask) == match) {
       return false;
     }
-  } while (is_counter_within(start, end));
+  } while (halSftIsCounterWithinX(start, end));
 
   return true;
 }
@@ -246,8 +214,8 @@ bool halRegWaitAllSet8X(volatile uint8_t *p, uint8_t mask,
   halcnt_t start, end;
 
   /* Time window for the operation to complete.*/
-  start = get_counter();
-  end = start + HAL_US2RTC(get_frequency(), tmo);
+  start = halSftGetCounterX();
+  end = start + HAL_SFT_US2CNT(halSftGetCounterFrequencyX(), tmo);
 
   /* Testing the condition continuously until it becomes true or the
      timeout expires, it is done at least once.*/
@@ -262,7 +230,7 @@ bool halRegWaitAllSet8X(volatile uint8_t *p, uint8_t mask,
     if ((v & mask) == mask) {
       return false;
     }
-  } while (is_counter_within(start, end));
+  } while (halSftIsCounterWithinX(start, end));
 
   return true;
 }
@@ -288,8 +256,8 @@ bool halRegWaitAllSet16X(volatile uint16_t *p, uint16_t mask,
   halcnt_t start, end;
 
   /* Time window for the operation to complete.*/
-  start = get_counter();
-  end = start + HAL_US2RTC(get_frequency(), tmo);
+  start = halSftGetCounterX();
+  end = start + HAL_SFT_US2CNT(halSftGetCounterFrequencyX(), tmo);
 
   /* Testing the condition continuously until it becomes true or the
      timeout expires, it is done at least once.*/
@@ -304,7 +272,7 @@ bool halRegWaitAllSet16X(volatile uint16_t *p, uint16_t mask,
     if ((v & mask) == mask) {
       return false;
     }
-  } while (is_counter_within(start, end));
+  } while (halSftIsCounterWithinX(start, end));
 
   return true;
 }
@@ -330,8 +298,8 @@ bool halRegWaitAllSet32X(volatile uint32_t *p, uint32_t mask,
   halcnt_t start, end;
 
   /* Time window for the operation to complete.*/
-  start = get_counter();
-  end = start + HAL_US2RTC(get_frequency(), tmo);
+  start = halSftGetCounterX();
+  end = start + HAL_SFT_US2CNT(halSftGetCounterFrequencyX(), tmo);
 
   /* Testing the condition continuously until it becomes true or the
      timeout expires, it is done at least once.*/
@@ -346,7 +314,7 @@ bool halRegWaitAllSet32X(volatile uint32_t *p, uint32_t mask,
     if ((v & mask) == mask) {
       return false;
     }
-  } while (is_counter_within(start, end));
+  } while (halSftIsCounterWithinX(start, end));
 
   return true;
 }
@@ -372,8 +340,8 @@ bool halRegWaitAnySet8X(volatile uint8_t *p, uint8_t mask,
   halcnt_t start, end;
 
   /* Time window for the operation to complete.*/
-  start = get_counter();
-  end = start + HAL_US2RTC(get_frequency(), tmo);
+  start = halSftGetCounterX();
+  end = start + HAL_SFT_US2CNT(halSftGetCounterFrequencyX(), tmo);
 
   /* Testing the condition continuously until it becomes true or the
      timeout expires, it is done at least once.*/
@@ -388,7 +356,7 @@ bool halRegWaitAnySet8X(volatile uint8_t *p, uint8_t mask,
     if ((v & mask) != (uint8_t)0) {
       return false;
     }
-  } while (is_counter_within(start, end));
+  } while (halSftIsCounterWithinX(start, end));
 
   return true;
 }
@@ -414,8 +382,8 @@ bool halRegWaitAnySet16X(volatile uint16_t *p, uint16_t mask,
   halcnt_t start, end;
 
   /* Time window for the operation to complete.*/
-  start = get_counter();
-  end = start + HAL_US2RTC(get_frequency(), tmo);
+  start = halSftGetCounterX();
+  end = start + HAL_SFT_US2CNT(halSftGetCounterFrequencyX(), tmo);
 
   /* Testing the condition continuously until it becomes true or the
      timeout expires, it is done at least once.*/
@@ -430,7 +398,7 @@ bool halRegWaitAnySet16X(volatile uint16_t *p, uint16_t mask,
     if ((v & mask) != (uint16_t)0) {
       return false;
     }
-  } while (is_counter_within(start, end));
+  } while (halSftIsCounterWithinX(start, end));
 
   return true;
 }
@@ -456,8 +424,8 @@ bool halRegWaitAnySet32X(volatile uint32_t *p, uint32_t mask,
   halcnt_t start, end;
 
   /* Time window for the operation to complete.*/
-  start = get_counter();
-  end = start + HAL_US2RTC(get_frequency(), tmo);
+  start = halSftGetCounterX();
+  end = start + HAL_SFT_US2CNT(halSftGetCounterFrequencyX(), tmo);
 
   /* Testing the condition continuously until it becomes true or the
      timeout expires, it is done at least once.*/
@@ -472,7 +440,7 @@ bool halRegWaitAnySet32X(volatile uint32_t *p, uint32_t mask,
     if ((v & mask) != (uint32_t)0) {
       return false;
     }
-  } while (is_counter_within(start, end));
+  } while (halSftIsCounterWithinX(start, end));
 
   return true;
 }
@@ -498,8 +466,8 @@ bool halRegWaitAllClear8X(volatile uint8_t *p, uint8_t mask,
   halcnt_t start, end;
 
   /* Time window for the operation to complete.*/
-  start = get_counter();
-  end = start + HAL_US2RTC(get_frequency(), tmo);
+  start = halSftGetCounterX();
+  end = start + HAL_SFT_US2CNT(halSftGetCounterFrequencyX(), tmo);
 
   /* Testing the condition continuously until it becomes true or the
      timeout expires, it is done at least once.*/
@@ -514,7 +482,7 @@ bool halRegWaitAllClear8X(volatile uint8_t *p, uint8_t mask,
     if ((v & mask) == (uint8_t)0) {
       return false;
     }
-  } while (is_counter_within(start, end));
+  } while (halSftIsCounterWithinX(start, end));
 
   return true;
 }
@@ -540,8 +508,8 @@ bool halRegWaitAllClear16X(volatile uint16_t *p, uint16_t mask,
   halcnt_t start, end;
 
   /* Time window for the operation to complete.*/
-  start = get_counter();
-  end = start + HAL_US2RTC(get_frequency(), tmo);
+  start = halSftGetCounterX();
+  end = start + HAL_SFT_US2CNT(halSftGetCounterFrequencyX(), tmo);
 
   /* Testing the condition continuously until it becomes true or the
      timeout expires, it is done at least once.*/
@@ -556,7 +524,7 @@ bool halRegWaitAllClear16X(volatile uint16_t *p, uint16_t mask,
     if ((v & mask) == (uint16_t)0) {
       return false;
     }
-  } while (is_counter_within(start, end));
+  } while (halSftIsCounterWithinX(start, end));
 
   return true;
 }
@@ -582,8 +550,8 @@ bool halRegWaitAllClear32X(volatile uint32_t *p, uint32_t mask,
   halcnt_t start, end;
 
   /* Time window for the operation to complete.*/
-  start = get_counter();
-  end = start + HAL_US2RTC(get_frequency(), tmo);
+  start = halSftGetCounterX();
+  end = start + HAL_SFT_US2CNT(halSftGetCounterFrequencyX(), tmo);
 
   /* Testing the condition continuously until it becomes true or the
      timeout expires, it is done at least once.*/
@@ -598,7 +566,7 @@ bool halRegWaitAllClear32X(volatile uint32_t *p, uint32_t mask,
     if ((v & mask) == (uint32_t)0) {
       return false;
     }
-  } while (is_counter_within(start, end));
+  } while (halSftIsCounterWithinX(start, end));
 
   return true;
 }
@@ -624,8 +592,8 @@ bool halRegWaitAnyClear8X(volatile uint8_t *p, uint8_t mask,
   halcnt_t start, end;
 
   /* Time window for the operation to complete.*/
-  start = get_counter();
-  end = start + HAL_US2RTC(get_frequency(), tmo);
+  start = halSftGetCounterX();
+  end = start + HAL_SFT_US2CNT(halSftGetCounterFrequencyX(), tmo);
 
   /* Testing the condition continuously until it becomes true or the
      timeout expires, it is done at least once.*/
@@ -640,7 +608,7 @@ bool halRegWaitAnyClear8X(volatile uint8_t *p, uint8_t mask,
     if ((v & mask) != mask) {
       return false;
     }
-  } while (is_counter_within(start, end));
+  } while (halSftIsCounterWithinX(start, end));
 
   return true;
 }
@@ -666,8 +634,8 @@ bool halRegWaitAnyClear16X(volatile uint16_t *p, uint16_t mask,
   halcnt_t start, end;
 
   /* Time window for the operation to complete.*/
-  start = get_counter();
-  end = start + HAL_US2RTC(get_frequency(), tmo);
+  start = halSftGetCounterX();
+  end = start + HAL_SFT_US2CNT(halSftGetCounterFrequencyX(), tmo);
 
   /* Testing the condition continuously until it becomes true or the
      timeout expires, it is done at least once.*/
@@ -682,7 +650,7 @@ bool halRegWaitAnyClear16X(volatile uint16_t *p, uint16_t mask,
     if ((v & mask) != mask) {
       return false;
     }
-  } while (is_counter_within(start, end));
+  } while (halSftIsCounterWithinX(start, end));
 
   return true;
 }
@@ -708,8 +676,8 @@ bool halRegWaitAnyClear32X(volatile uint32_t *p, uint32_t mask,
   halcnt_t start, end;
 
   /* Time window for the operation to complete.*/
-  start = get_counter();
-  end = start + HAL_US2RTC(get_frequency(), tmo);
+  start = halSftGetCounterX();
+  end = start + HAL_SFT_US2CNT(halSftGetCounterFrequencyX(), tmo);
 
   /* Testing the condition continuously until it becomes true or the
      timeout expires, it is done at least once.*/
@@ -724,7 +692,7 @@ bool halRegWaitAnyClear32X(volatile uint32_t *p, uint32_t mask,
     if ((v & mask) != mask) {
       return false;
     }
-  } while (is_counter_within(start, end));
+  } while (halSftIsCounterWithinX(start, end));
 
   return true;
 }

@@ -515,7 +515,8 @@ typedef struct {
   volatile uint32_t     RCR;
   volatile uint32_t     CCR[4];
   volatile uint32_t     BDTR;
-#if defined(STM32G4)
+#if defined(STM32C5) || defined(STM32G4) || defined(STM32H5) ||                \
+    defined(STM32U3) || defined(STM32U5)
   volatile uint32_t     CCXR[2];
   volatile uint32_t     CCMR3;
   volatile uint32_t     DTR2;

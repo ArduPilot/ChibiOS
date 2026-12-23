@@ -736,7 +736,8 @@ msg_t i2c_lld_start(I2CDriver *i2cp) {
 }
 
 /**
- * @brief   Disable DMA, but leave the peripheral enabled.
+ * @brief   Disable the peripheral and release its DMA channel, but leave its
+ *          clock enabled.
  *
  * @param[in] i2cp      pointer to the @p I2CDriver object
  *
@@ -746,6 +747,9 @@ void i2c_lld_soft_stop(I2CDriver *i2cp) {
 
   /* If not in stopped state then release the DMA channel.*/
   if (i2cp->state != I2C_STOP) {
+    /* A bus error can still be signalled after the transfer, the interrupts
+       must be off before the handlers lose their DMA channel.*/
+    i2cp->i2c->CR1 = 0U;
 #if STM32_I2C_USE_DMA == TRUE
     i2c_dma_release(i2cp);
     i2cp->dma = NULL;
@@ -1156,7 +1160,10 @@ msg_t i2c_lld_slave_transmit_timeout(I2CDriver *i2cp,
  * @notapi
  */
 static bool i2c_lld_check_isr_limit(I2CDriver *i2cp) {
-    (void)i2cp;
+    if (i2cp->state == I2C_STOP) {
+        /* Interrupt already pending when the driver was stopped.*/
+        return true;
+    }
 #ifdef STM32_I2C_ISR_LIMIT
     if (i2cp->isr_count++ > i2cp->isr_limit) {
         i2cp->errors |= I2C_ISR_LIMIT;

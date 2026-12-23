@@ -33,6 +33,16 @@
 /*===========================================================================*/
 
 /**
+ * @brief   Packet memory update time of a reception, in counter ticks.
+ * @details The transfer event of an OUT transaction is triggered a little
+ *          before the last packet memory accesses have completed, the packet
+ *          memory is read 800ns after the event (errata ES0565 2.20.1 on
+ *          STM32H5, ES0602 2.12.4 on STM32U0).
+ */
+#define USB_RX_UPDATE_TICKS()                                               \
+  HAL_SFT_NS2CNT(halSftGetCounterFrequencyX(), 800U)
+
+/**
  * @brief   Returns an endpoint descriptor pointer.
  */
 #define USB_GET_DESCRIPTOR(ep)      (&STM32_USB_DRD_PMA_BUFF[ep])
@@ -467,16 +477,24 @@ static void usb_serve_endpoints(USBDriver *usbp, uint32_t istr) {
   }
   else {
     /* OUT endpoint, receive.*/
+    halcnt_t rxstart;
 
     CHEPR_CLEAR_VTRX(usbp, ep);
+
+    /* The packets reported by the cleared event completed before this
+       sample, a packet completed later raises a new event.*/
+    rxstart = halSftGetCounterX();
 
     if (chepr & USB_EP_SETUP) {
       /* Setup packets handling, setup packets are handled using a
          specific callback.*/
+      halSftDelayFromX(rxstart, USB_RX_UPDATE_TICKS());
       _usb_isr_invoke_setup_cb(usbp, ep);
     }
     else {
       USBOutEndpointState *osp = epcp->out_state;
+
+      halSftDelayFromX(rxstart, USB_RX_UPDATE_TICKS());
 
       /* Reads the packet into the defined buffer.*/
       n = usb_packet_read_to_buffer(usbp, ep, osp->rxbuf);
