@@ -186,8 +186,8 @@
 #define STM32_I2C2_ER_HANDLER               Vector118
 #define STM32_I2C3_EV_HANDLER               Vector180
 #define STM32_I2C3_ER_HANDLER               Vector184
-#define STM32_I2C4_EV_HANDLER               Vector21C
-#define STM32_I2C4_ER_HANDLER               Vector220
+#define STM32_I2C4_EV_HANDLER               Vector234
+#define STM32_I2C4_ER_HANDLER               Vector238
 
 #define STM32_I2C1_EV_NUMBER                51
 #define STM32_I2C1_ER_NUMBER                52
@@ -248,9 +248,9 @@
 #define STM32_TIM8_UP_HANDLER               Vector148
 #define STM32_TIM8_TRGCO_DIR_IDX_HANDLER    Vector14C
 #define STM32_TIM8_CC_HANDLER               Vector150
-#define STM32_TIM12_HANDLER                 Vector208
-#define STM32_TIM13_HANDLER                 Vector20C
-#define STM32_TIM14_HANDLER                 Vector210
+#define STM32_TIM12_HANDLER                 Vector220
+#define STM32_TIM13_HANDLER                 Vector224
+#define STM32_TIM14_HANDLER                 Vector228
 #define STM32_TIM15_HANDLER                 Vector15C
 #define STM32_TIM16_HANDLER                 Vector160
 #define STM32_TIM17_HANDLER                 Vector164
