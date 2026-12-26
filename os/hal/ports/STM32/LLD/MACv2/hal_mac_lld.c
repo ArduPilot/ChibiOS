@@ -279,9 +279,11 @@ OSAL_IRQ_HANDLER(STM32_ETH_HANDLER) {
 bool mac_lld_init(void) {
   unsigned i;
 
-  if (__eth_rb == NULL || __eth_tb == NULL || __eth_rd == NULL || __eth_td == NULL) {
+#if defined(STM32_ETH_BUFFERS_EXTERN)
+  if (__eth_rd == NULL || __eth_td == NULL || __eth_rb[0] == NULL || __eth_tb[0] == NULL) {
     return false;
   }
+#endif
 
   macObjectInit(&ETHD1);
   ETHD1.link_up = false;
