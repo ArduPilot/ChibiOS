@@ -116,9 +116,13 @@ info :
 	@which rustup && rustup -V && rustup show -v || echo "rustup not present"
 	@echo
 
-# Prepare Python virtual environment
+# Prepare Python virtual environment, the pinned requests and urllib3 versions
+# require Python 3.10 or later.
 venv : $(venv_activate)
 $(venv_activate) :
+	@python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' || ( \
+		echo "Python 3.10 or later is required"; \
+		exit 1)
 	python3 -mvenv $(venv)
 	$(venv)/bin/pip install \
 		-r $(WORKFLOWS)/requirements.txt \

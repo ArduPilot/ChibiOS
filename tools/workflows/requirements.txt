@@ -2,7 +2,7 @@ certifi==2026.11.20
 charset-normalizer==2.0.4
 idna==3.22
 junit-xml==1.9
-PyYAML==5.4.1
+PyYAML==6.0.5
 requests==2.34.2
 six==1.16.0
 urllib3==2.8.1
