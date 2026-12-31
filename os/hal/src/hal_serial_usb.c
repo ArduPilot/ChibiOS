@@ -55,8 +55,8 @@ static bool sdu_start_receive(SerialUSBDriver *sdup) {
 
   /* If the USB driver is not in the appropriate state then transactions
      must not be started.*/
-  if ((usbGetDriverStateI(sdup->config->usbp) != USB_ACTIVE) ||
-      (sdup->state != SDU_READY)) {
+  if ((sdup->state != SDU_READY) ||
+      (usbGetDriverStateI(sdup->config->usbp) != USB_ACTIVE)) {
     return true;
   }
 
@@ -180,8 +180,8 @@ static void obnotify(io_buffers_queue_t *bqp) {
 
   /* If the USB driver is not in the appropriate state then transactions
      must not be started.*/
-  if ((usbGetDriverStateI(sdup->config->usbp) != USB_ACTIVE) ||
-      (sdup->state != SDU_READY)) {
+  if ((sdup->state != SDU_READY) ||
+      (usbGetDriverStateI(sdup->config->usbp) != USB_ACTIVE)) {
     return;
   }
 
@@ -411,7 +411,8 @@ bool sduRequestsHook(USBDriver *usbp) {
 /**
  * @brief   SOF handler.
  * @details The SOF interrupt is used for automatic flushing of incomplete
- *          buffers pending in the output queue.
+ *          buffers pending in the output queue and for restarting the bulk
+ *          OUT transaction after a USB suspend.
  *
  * @param[in] sdup      pointer to a @p SerialUSBDriver object
  *
@@ -421,10 +422,17 @@ void sduSOFHookI(SerialUSBDriver *sdup) {
 
   /* If the USB driver is not in the appropriate state then transactions
      must not be started.*/
-  if ((usbGetDriverStateI(sdup->config->usbp) != USB_ACTIVE) ||
-      (sdup->state != SDU_READY)) {
+  if ((sdup->state != SDU_READY) ||
+      (usbGetDriverStateI(sdup->config->usbp) != USB_ACTIVE)) {
     return;
   }
+
+  /* The USB driver declares the bulk OUT transaction terminated on suspend
+     and nothing else is guaranteed to restart it. It is not done in the
+     wakeup hook because the completion of a packet received before the
+     suspend can still be pending there, restarting the transaction would
+     lose the packet.*/
+  (void) sdu_start_receive(sdup);
 
   /* If there is already a transaction ongoing then another one cannot be
      started.*/
