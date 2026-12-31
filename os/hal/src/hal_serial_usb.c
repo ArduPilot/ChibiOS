@@ -55,8 +55,8 @@ static bool sdu_start_receive(SerialUSBDriver *sdup) {
 
   /* If the USB driver is not in the appropriate state then transactions
      must not be started.*/
-  if ((usbGetDriverStateI(sdup->config->usbp) != USB_ACTIVE) ||
-      (sdup->state != SDU_READY)) {
+  if ((sdup->state != SDU_READY) ||
+      (usbGetDriverStateI(sdup->config->usbp) != USB_ACTIVE)) {
     return true;
   }
 
@@ -180,8 +180,8 @@ static void obnotify(io_buffers_queue_t *bqp) {
 
   /* If the USB driver is not in the appropriate state then transactions
      must not be started.*/
-  if ((usbGetDriverStateI(sdup->config->usbp) != USB_ACTIVE) ||
-      (sdup->state != SDU_READY)) {
+  if ((sdup->state != SDU_READY) ||
+      (usbGetDriverStateI(sdup->config->usbp) != USB_ACTIVE)) {
     return;
   }
 
@@ -421,8 +421,8 @@ void sduSOFHookI(SerialUSBDriver *sdup) {
 
   /* If the USB driver is not in the appropriate state then transactions
      must not be started.*/
-  if ((usbGetDriverStateI(sdup->config->usbp) != USB_ACTIVE) ||
-      (sdup->state != SDU_READY)) {
+  if ((sdup->state != SDU_READY) ||
+      (usbGetDriverStateI(sdup->config->usbp) != USB_ACTIVE)) {
     return;
   }
 
